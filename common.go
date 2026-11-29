@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -338,6 +339,42 @@ func findDbtFiles(projectDir string) ([]dbtFile, error) {
 	}
 
 	return files, nil
+}
+
+// ---------- dbt artifacts ----------
+
+// age renders a number of seconds as "45m", "3h 20m" or "2d 4h".
+func age(secs float64) string {
+	d := time.Duration(secs) * time.Second
+	switch {
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + "m"
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+}
+
+// targetDir is where dbt writes its artifacts: DBT_TARGET_PATH, else target-path in dbt_project.yml, else target.
+func targetDir(projectDir string) string {
+	dir := os.Getenv("DBT_TARGET_PATH")
+	if data, err := os.ReadFile(filepath.Join(projectDir, "dbt_project.yml")); dir == "" && err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+			if rest, ok := strings.CutPrefix(line, "target-path:"); ok {
+				if i := strings.Index(rest, " #"); i >= 0 {
+					rest = rest[:i]
+				}
+				dir = strings.Trim(strings.TrimSpace(rest), `"'`)
+			}
+		}
+	}
+	if dir == "" {
+		dir = "target"
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(projectDir, dir)
+	}
+	return dir
 }
 
 // ---------- table ----------

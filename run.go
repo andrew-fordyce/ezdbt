@@ -159,10 +159,7 @@ func runRun(args []string) int {
 		fmt.Println()
 		say("Red", "dbt run reported errors (see above). Models downstream of a failure were skipped.")
 		fmt.Print("Once you've fixed them, rerun only what failed or was skipped with: ")
-		say("Magenta", "dbt retry")
-		if !inProjectRoot {
-			say("DarkGray", "(from "+projectDir+")")
-		}
+		say("Magenta", "ezdbt retry")
 		return 1
 	}
 	fmt.Println()

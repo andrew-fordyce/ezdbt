@@ -12,6 +12,7 @@ ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast]
 ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
+ezdbt retry
 ```
 
 - `run` - run the chosen models
@@ -21,6 +22,7 @@ ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 - `snapshot` - take the chosen snapshots (pick by name, source model or file)
 - `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
+- `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
 
 ## Installation
 
@@ -121,6 +123,18 @@ each source has and what freshness config it has: `warn/error set`, `loaded_at_f
 threshold to be stale against) or `not configured`. Afterwards it reads `target/sources.json`
 and lists every table that warned or errored, with how long ago it was last loaded.
 
+### Retry what failed
+
+```bash
+ezdbt retry
+```
+
+Reads `target/run_results.json` and shows the last dbt command, how long ago it finished, and a
+table of everything `dbt retry` will rerun (errors, failures and the nodes skipped because of them;
+warnings aren't retried). After you confirm, it runs `dbt retry` and lists anything still failing.
+dbt overwrites `run_results.json` on most commands, so retry before running anything else. When
+`run`, `build`, `test` or `snapshot` fail, they suggest `ezdbt retry`. Needs dbt 1.6 or later.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -182,7 +196,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

@@ -285,10 +285,7 @@ func runSnapshot(args []string) int {
 		fmt.Println()
 		say("Red", "dbt snapshot reported errors (see above).")
 		fmt.Print("Once you've fixed them, rerun only what failed with: ")
-		say("Magenta", "dbt retry")
-		if !inProjectRoot {
-			say("DarkGray", "(from "+projectDir+")")
-		}
+		say("Magenta", "ezdbt retry")
 		return 1
 	}
 	fmt.Println()

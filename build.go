@@ -161,10 +161,7 @@ func runBuild(args []string) int {
 		fmt.Println()
 		say("Red", "dbt build reported errors or failing tests (see above). Anything downstream of them was skipped.")
 		fmt.Print("Once you've fixed them, rerun only what failed or was skipped with: ")
-		say("Magenta", "dbt retry")
-		if !inProjectRoot {
-			say("DarkGray", "(from "+projectDir+")")
-		}
+		say("Magenta", "ezdbt retry")
 		return 1
 	}
 	fmt.Println()

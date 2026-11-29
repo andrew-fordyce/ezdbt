@@ -163,10 +163,7 @@ func runTest(args []string) int {
 		say("Red", "Some tests failed or errored (see above).")
 		fmt.Println("A failing test means the data broke a rule; an error usually means the test's SQL couldn't run.")
 		fmt.Print("Once you've fixed the cause, rerun only the tests that didn't pass with: ")
-		say("Magenta", "dbt retry")
-		if !inProjectRoot {
-			say("DarkGray", "(from "+projectDir+")")
-		}
+		say("Magenta", "ezdbt retry")
 		return 1
 	}
 	fmt.Println()

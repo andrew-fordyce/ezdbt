@@ -52,6 +52,7 @@ build the dbt command line and the `l` preview, which keeps them easy to unit-te
 - `snapshot.go` - `ezdbt snapshot` (finds snapshots in `snapshot-paths` itself: `.sql` blocks and YAML with `relation:`)
 - `freshness.go` - `ezdbt freshness` (sources from YAML, `--tables`; summarises `target/sources.json` afterwards)
 - `retry.go` - `ezdbt retry` (no picker; shows the last command and what failed from `run_results.json`, then confirms)
+- `docs.go` - `ezdbt docs` (model picker; 'a' leaves `--select` off for the whole project; generates then serves, stopping cleanly on Ctrl+C)
 
 `common.go` also has the dbt artifact helpers several commands share: `targetDir` (where dbt writes
 `run_results.json` / `sources.json`) and `age`.

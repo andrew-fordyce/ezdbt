@@ -8,6 +8,7 @@
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 //	ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 //	ezdbt retry
+//	ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -37,6 +38,7 @@ var commands = []command{
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
 	{"freshness", "interactively choose dbt sources and check how fresh their data is", runFreshness},
 	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},
+	{"docs", "interactively choose dbt models, generate their docs and serve them", runDocs},
 }
 
 func usage(w io.Writer) {

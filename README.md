@@ -13,6 +13,7 @@ ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X
 ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 ezdbt retry
+ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
@@ -23,6 +24,7 @@ ezdbt retry
 - `snapshot` - take the chosen snapshots (pick by name, source model or file)
 - `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
+- `docs` - choose models, generate the docs site with catalog queries for just those (`dbt docs generate --select`), then serve it (`dbt docs serve`)
 
 ## Installation
 
@@ -135,6 +137,23 @@ warnings aren't retried). After you confirm, it runs `dbt retry` and lists anyth
 dbt overwrites `run_results.json` on most commands, so retry before running anything else. When
 `run`, `build`, `test` or `snapshot` fail, they suggest `ezdbt retry`. Needs dbt 1.6 or later.
 
+### Docs for just what you're working on
+
+```bash
+ezdbt docs                    # pick models ('a' for the whole project), generate, then serve
+ezdbt docs stg_orders -u      # that model and everything upstream of it
+ezdbt docs --empty-catalog    # skip the warehouse entirely: descriptions and lineage only
+ezdbt docs --serve-only       # serve what's already generated
+```
+
+The slow part of `dbt docs generate` is the catalog: a query against the warehouse's
+information_schema for every table in the project. `ezdbt docs` passes your picks to
+`dbt docs generate --select` (dbt 1.7+), so only those models are queried. The site still lists the
+whole project, but only the picked models get column types and stats. `--no-compile` reuses the
+last compile and `--empty-catalog` skips the catalog altogether. Once generated, it runs
+`dbt docs serve` (`--port N`, `--no-browser`) until you press Ctrl+C; `--no-serve` stops after
+generating.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -196,7 +215,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go`, `docs.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

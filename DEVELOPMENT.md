@@ -38,10 +38,20 @@ go build -o ezdbt
 - Interactive input handling
 - Command framework
 
-### Commands: run.go
-- `runRunCommand` - Implements `ezdbt run`
-- `runBuildCommand` - Implements `ezdbt build`
-- `runCompileCommand` - Implements `ezdbt compile`
+### Commands: one file per command
+Like ezgit, each command file holds its whole workflow in its `run...Command` function: flags,
+tip, finding the project, the picker, the confirm prompt, running dbt, and what to say afterwards.
+Next to it sits a request type (`runRequest`, `testRequest`, ...) whose `args()` and `listArgs()`
+build the dbt command line and the `l` preview, which keeps them easy to unit-test.
+
+- `run.go` - `ezdbt run` (`--full-refresh`; suggests testing afterwards)
+- `build.go` - `ezdbt build` (`--full-refresh`; `l` lists models, tests, seeds and snapshots)
+- `compile.go` - `ezdbt compile` (points at `target/compiled` afterwards)
+- `test.go` - `ezdbt test` (`-x`/`--fail-fast`; `l` lists the tests)
+
+`models.go` holds only the data the model commands share: the model / directory list
+(`listModels`), exact-name and filter matching, and the `-u` / `-d` lineage flag (`depth`,
+`withLineage`).
 
 ### Platform Support
 - `term_windows.go` - Windows ANSI color
@@ -57,7 +67,7 @@ git checkout -b feature/text-filtering
 ### 2. Write Code
 - Modify appropriate .go file
 - Add helper functions to common.go if reusable
-- Keep commands in run.go
+- Put each command in its own file named after it (e.g. `seed.go`), registered in main.go
 
 ### 3. Add Tests
 ```go
@@ -94,7 +104,9 @@ git commit -m "Add text filtering feature"
 
 ### Add a New Command
 
-1. **Create implementation in run.go:**
+1. **Create `new.go` for the command**, with the whole workflow in its `runNewCommand` function.
+   For a command that picks models, copy `run.go` and change what's specific; for anything else
+   write the flow directly:
 ```go
 func runNewCommand(args []string) int {
     fs, o := flagsFor("new")
@@ -454,7 +466,7 @@ GOOS=windows GOARCH=amd64 go build -o /dev/null .
 
 ### How to Implement State Mode
 ```go
-// New function in run.go
+// New file state.go
 func interactiveStateSelection() {
     // List changed/failed models
     // Let user select

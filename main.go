@@ -25,10 +25,10 @@ type command struct {
 }
 
 var commands = []command{
-	{"run", "interactively choose dbt models and run them", runRunCommand},
-	{"build", "interactively choose dbt models and build them", runBuildCommand},
-	{"compile", "interactively choose dbt models and compile them", runCompileCommand},
-	{"test", "interactively choose dbt models and run their tests", runTestCommand},
+	{"run", "interactively choose dbt models and run them", runRun},
+	{"build", "interactively choose dbt models and build them", runBuild},
+	{"compile", "interactively choose dbt models and compile them", runCompile},
+	{"test", "interactively choose dbt models and run their tests", runTest},
 }
 
 func usage(w io.Writer) {

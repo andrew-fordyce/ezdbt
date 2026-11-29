@@ -1,5 +1,6 @@
-// run.go - ezdbt run, build, compile and test: choose dbt models (or directories of models) and hand
-// them to dbt with a --select built from the choice plus any lineage and option flags.
+// models.go - the dbt model data that ezdbt's model commands (run, build, compile, test) work with:
+// the list of models or directories to pick from, matching a typed name or filter against it, and
+// the -u / -d lineage flags. Each command's workflow lives in its own file.
 package main
 
 import (
@@ -11,33 +12,7 @@ import (
 	"strings"
 )
 
-// modelCommand describes one dbt command that works on a selection of models.
-type modelCommand struct {
-	name        string
-	tip         string
-	fullRefresh bool // whether dbt accepts --full-refresh for this command
-	failFast    bool // whether ezdbt offers -x / --fail-fast for this command
-}
-
-var (
-	runCommand = modelCommand{"run",
-		"This command runs dbt models. Pass a model name to run it straight away, or text to filter the list, " +
-			"then pick exactly which models to run.", true, false}
-	buildCommand = modelCommand{"build",
-		"This command builds dbt models (runs them, then tests, seeds and snapshots them in DAG order). " +
-			"Pass a model name to build it straight away, or text to filter the list.", true, false}
-	compileCommand = modelCommand{"compile",
-		"This command compiles dbt models (renders Jinja and resolves references) without running them. " +
-			"Pass a model name to compile it straight away, or text to filter the list.", false, false}
-	testCommand = modelCommand{"test",
-		"This command runs the dbt tests attached to the models you choose (data tests and unit tests). " +
-			"Pass a model name to test it straight away, or text to filter the list.", false, true}
-)
-
-func runRunCommand(args []string) int     { return runModelCommand(runCommand, args) }
-func runBuildCommand(args []string) int   { return runModelCommand(buildCommand, args) }
-func runCompileCommand(args []string) int { return runModelCommand(compileCommand, args) }
-func runTestCommand(args []string) int    { return runModelCommand(testCommand, args) }
+// ---------- lineage (-u / -d) ----------
 
 // depth is a lineage flag (-u / -d). On its own it means "all generations"; -u=N limits it to N.
 type depth struct {
@@ -86,54 +61,50 @@ func (d depth) graphOperator(upstream bool) string {
 	return "+" + strconv.Itoa(d.n)
 }
 
-// selectOptions are the selection and dbt flags shared by run, build and compile.
-type selectOptions struct {
-	dir         bool
-	up, down    depth
-	fullRefresh bool
-	failFast    bool
-	target      string
-	exclude     string
-}
-
-// dbtArgs builds the dbt command line for the chosen selectors.
-func (so selectOptions) dbtArgs(command string, selectors []string) []string {
+// withLineage applies -u / -d to each selector and joins them into one --select value,
+// e.g. ["a", "b"] with -d becomes "a+ b+".
+func withLineage(selectors []string, up, down depth) string {
 	sel := make([]string, len(selectors))
 	for i, s := range selectors {
-		sel[i] = so.up.graphOperator(true) + s + so.down.graphOperator(false)
+		sel[i] = up.graphOperator(true) + s + down.graphOperator(false)
 	}
-	args := []string{command, "--select", strings.Join(sel, " ")}
-	if so.exclude != "" {
-		args = append(args, "--exclude", so.exclude)
-	}
-	if so.fullRefresh && command != "ls" {
-		args = append(args, "--full-refresh")
-	}
-	if so.failFast && command != "ls" {
-		args = append(args, "--fail-fast")
-	}
-	if so.target != "" {
-		args = append(args, "--target", so.target)
-	}
-	return args
+	return strings.Join(sel, " ")
 }
 
-// listArgs builds the dbt ls preview for command. For test it lists the tests that would run
-// rather than the models they are attached to.
-func (so selectOptions) listArgs(command string, selectors []string) []string {
-	args := so.dbtArgs("ls", selectors)
-	if command == "test" {
-		args = append(args, "--resource-type", "test")
-	}
-	return args
-}
+// ---------- what to pick from ----------
 
-// pickItem is one row of the picker: a model or a directory of models.
+// pickItem is one row of a model list: a model, or a directory of models.
 type pickItem struct {
 	name     string // what an exact positional argument is compared with
 	selector string // what goes into --select
 	search   string // what a text filter is matched against
 	cells    []cell
+}
+
+// modelList is what a command offers to pick from: single models, or directories of models.
+type modelList struct {
+	items    []pickItem
+	singular string // "model" or "directory"
+	plural   string // "models" or "directories"
+	headers  []string
+}
+
+// listModels builds the list for files: one row per model, or with dirs one row per directory
+// (selected as path:dir, which dbt expands to every model under it).
+func listModels(files []dbtFile, dirs bool) modelList {
+	if dirs {
+		return modelList{dirItems(files), "directory", "directories", []string{"Directory", "Models"}}
+	}
+	return modelList{modelItems(files), "model", "models", []string{"Model", "Directory"}}
+}
+
+// rows is the list as table rows.
+func (l modelList) rows() [][]cell {
+	rows := make([][]cell, len(l.items))
+	for i, it := range l.items {
+		rows[i] = it.cells
+	}
+	return rows
 }
 
 func modelItems(files []dbtFile) []pickItem {
@@ -194,145 +165,7 @@ func filterItems(items []pickItem, filter string) []pickItem {
 	return kept
 }
 
-func runModelCommand(c modelCommand, args []string) int {
-	fs, o := flagsFor(c.name, "[model | text-filter]")
-	var so selectOptions
-	fs.BoolVar(&so.dir, "dir", false, "pick directories of models instead of single models")
-	fs.Var(&so.up, "u", "also select upstream parents (-u=N for N generations)")
-	fs.Var(&so.down, "d", "also select downstream children (-d=N for N generations)")
-	if c.fullRefresh {
-		fs.BoolVar(&so.fullRefresh, "full-refresh", false, "rebuild incremental models from scratch")
-	}
-	if c.failFast {
-		fs.BoolVar(&so.failFast, "fail-fast", false, "stop at the first failure")
-		fs.BoolVar(&so.failFast, "x", false, "same as --fail-fast")
-	}
-	fs.StringVar(&so.target, "target", "", "profiles.yml target to use instead of the default")
-	fs.StringVar(&so.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
-	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
-	if !ok {
-		return code
-	}
-
-	preflight()
-	showTip(*o, c.tip)
-
-	projectDir, projectSource, err := dbtProjectDir()
-	if err != nil {
-		fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbtWorkDir = projectDir
-	say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-
-	files, err := findDbtFiles(projectDir)
-	if err != nil {
-		fail("Error: could not read dbt models. Aborting.", err.Error())
-	}
-	if len(files) == 0 {
-		fail("Error: no .sql or .py model files found in the project. Aborting.")
-	}
-
-	items, what := modelItems(files), "model"
-	if so.dir {
-		items, what = dirItems(files), "directory"
-	}
-
-	var chosen []pickItem
-	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
-			chosen = []pickItem{it}
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
-			fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", what, pos[0]),
-				"Check the spelling, or run without a filter to see everything.")
-		}
-	}
-
-	if chosen == nil {
-		ids, ok := pickItems(items, what)
-		if !ok {
-			return 1
-		}
-		if len(ids) == 0 {
-			say("DarkGray", "Nothing selected.")
-			return 0
-		}
-		for _, id := range ids {
-			chosen = append(chosen, items[id-1])
-		}
-	}
-
-	selectors := make([]string, len(chosen))
-	for i, it := range chosen {
-		selectors[i] = it.selector
-	}
-
-	fmt.Println()
-	say("DarkGray", "Command to execute:")
-	say("DarkGray", displayCommand(so.dbtArgs(c.name, selectors)))
-	if cwd, err := os.Getwd(); err == nil && !samePath(cwd, projectDir) {
-		say("DarkGray", "(from "+projectDir+")")
-	}
-	fmt.Println()
-
-	line, ok := prompt("Input 'y' to run, 'l' to list (dbt ls), or 'q' to quit")
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "", "y":
-		if !ok {
-			say("DarkGray", "Quit.")
-			return 0
-		}
-		fmt.Println()
-		return exitCode(runDbt(so.dbtArgs(c.name, selectors)...))
-	case "l":
-		fmt.Println()
-		return exitCode(runDbt(so.listArgs(c.name, selectors)...))
-	case "q":
-		say("DarkGray", "Quit.")
-		return 0
-	}
-	say("Red", "Error: Invalid input. Aborting.")
-	return 1
-}
-
-// pickItems shows the numbered table and returns the 1-based IDs chosen. ok is false if the
-// person quit or typed something invalid.
-func pickItems(items []pickItem, what string) (ids []int, ok bool) {
-	plural := what + "s"
-	if what == "directory" {
-		plural = "directories"
-	}
-	headers := []string{"Model", "Directory"}
-	if what == "directory" {
-		headers = []string{"Directory", "Models"}
-	}
-	if len(items) > 100 {
-		say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(items), plural))
-	}
-
-	rows := make([][]cell, len(items))
-	for i, it := range items {
-		rows[i] = it.cells
-	}
-	table("Available "+plural, headers, rows, true)
-
-	fmt.Println()
-	say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, or 'a' for all.")
-	say("DarkGray", "Example: 1 3-5 ^4")
-	fmt.Println()
-
-	line, ok := prompt("Select " + plural + " by ID")
-	if !ok {
-		say("DarkGray", "Quit.")
-		return nil, false
-	}
-	ids, reason := resolveSelection(expandAllSelection(line, len(items)), len(items))
-	if reason != "" {
-		say("Red", "Error: "+reason)
-		return nil, false
-	}
-	return ids, true
-}
+// ---------- small helpers ----------
 
 func exitCode(success bool) int {
 	if success {

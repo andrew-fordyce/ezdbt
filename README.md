@@ -134,7 +134,8 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go` - The shared selection flow behind run, build, compile, and test
+- `run.go`, `build.go`, `compile.go`, `test.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 
 ## License

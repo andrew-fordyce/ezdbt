@@ -75,7 +75,7 @@ Provides shared utilities organized into sections:
 #### Project Detection
 - `dbtProjectDir() (string, string, error)` - Find dbt_project.yml, return path + source
 - `isValidProjectDir(dir) bool` - Check if dir contains dbt_project.yml
-- `dbtProfilesDir() (string, string, error)` - Find profiles.yml
+- `dbtProfilesDir(projectDir) (string, string, error)` - Find the profiles.yml dbt will use (DBT_PROFILES_DIR, project folder, ~/.dbt)
 - `gitRepoRoot() (string, error)` - Find git repository root
 
 #### File Discovery

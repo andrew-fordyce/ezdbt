@@ -14,6 +14,7 @@ ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 ezdbt retry
 ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
+ezdbt debug   [target | text-filter] [--connection]
 ```
 
 - `run` - run the chosen models
@@ -25,6 +26,7 @@ ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] 
 - `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
 - `docs` - choose models, generate the docs site with catalog queries for just those (`dbt docs generate --select`), then serve it (`dbt docs serve`)
+- `debug` - choose a target from your profile, see its connection settings and any unset env vars, then check it (`dbt debug`)
 
 ## Installation
 
@@ -154,6 +156,20 @@ last compile and `--empty-catalog` skips the catalog altogether. Once generated,
 `dbt docs serve` (`--port N`, `--no-browser`) until you press Ctrl+C; `--no-serve` stops after
 generating.
 
+### Check your connection
+
+```bash
+ezdbt debug                   # pick a target from the project's profile ('a' checks them all)
+ezdbt debug prod              # check that target straight away
+ezdbt debug --connection      # only test the warehouse connection
+```
+
+Finds the `profiles.yml` dbt will use (`DBT_PROFILES_DIR`, the project folder, then `~/.dbt`) and
+shows the targets in the project's profile with their account, database, schema, user and role,
+filling in `env_var()` values from your environment. Any environment variable a target needs that
+isn't set is flagged before dbt runs, since that's the most common reason `dbt debug` fails. If the
+profile can't be read, it runs plain `dbt debug`, which explains what's wrong.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -215,7 +231,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go`, `docs.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go`, `docs.go`, `debug.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

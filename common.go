@@ -197,41 +197,25 @@ func gitRepoRoot() (string, error) {
 
 // ---------- dbt profile detection ----------
 
-// dbtProfilesDir finds the directory containing profiles.yml.
-// It checks DBT_PROFILES_DIR, current directory, ~/.dbt, and the dbt project folder.
-func dbtProfilesDir() (string, string, error) {
-	// Check explicit DBT_PROFILES_DIR
+// dbtProfilesDir finds the directory containing the profiles.yml dbt will use, in dbt's own order:
+// DBT_PROFILES_DIR, then the folder dbt runs in (ezdbt runs it from the project root), then ~/.dbt.
+func dbtProfilesDir(projectDir string) (string, string, error) {
 	if explicit := os.Getenv("DBT_PROFILES_DIR"); explicit != "" {
-		profilePath := filepath.Join(explicit, "profiles.yml")
-		if _, err := os.Stat(profilePath); err == nil {
+		if _, err := os.Stat(filepath.Join(explicit, "profiles.yml")); err == nil {
 			return explicit, "DBT_PROFILES_DIR environment variable", nil
 		}
+		return "", "", fmt.Errorf("DBT_PROFILES_DIR points to %q but it doesn't contain profiles.yml", explicit)
 	}
-
-	// Check current directory
-	cwd, _ := os.Getwd()
-	if _, err := os.Stat(filepath.Join(cwd, "profiles.yml")); err == nil {
-		return cwd, "current directory", nil
+	if _, err := os.Stat(filepath.Join(projectDir, "profiles.yml")); err == nil {
+		return projectDir, "dbt project folder", nil
 	}
-
-	// Check ~/.dbt
-	home, err := os.UserHomeDir()
-	if err == nil {
+	if home, err := os.UserHomeDir(); err == nil {
 		dbtDir := filepath.Join(home, ".dbt")
 		if _, err := os.Stat(filepath.Join(dbtDir, "profiles.yml")); err == nil {
 			return dbtDir, "~/.dbt", nil
 		}
 	}
-
-	// Check dbt project directory
-	projDir, _, err := dbtProjectDir()
-	if err == nil {
-		if _, err := os.Stat(filepath.Join(projDir, "profiles.yml")); err == nil {
-			return projDir, "dbt project folder", nil
-		}
-	}
-
-	return "", "", fmt.Errorf("could not find profiles.yml")
+	return "", "", fmt.Errorf("could not find profiles.yml in DBT_PROFILES_DIR, the project folder or ~/.dbt")
 }
 
 // ---------- dbt file discovery ----------

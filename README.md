@@ -158,3 +158,31 @@ The project follows the same structure as [ezgit](https://github.com/yourusernam
 
 MIT License - see LICENSE file for details
 
+## notes for me
+
+The commands that benefit most are the ones that choose specific things to act on. A picker earns its keep there; for the rest a wrapper would just print dbt's own command back at you.
+
+same picker pattern as run/build/test
+
+build, run, compile, test, list	Already done.
+seed	Pick from the CSVs under seed-paths, filter by text, --full-refresh. A near-copy of run.go.
+snapshot	Pick from the snapshots under snapshot-paths. Also a near-copy of run.go.
+show	Pick one model (a single choice), then --limit N (e.g. -n 20). It's a natural "what does this model look like?" step after run.
+freshness (dbt source freshness on v1)	Pick sources, filtered by text. The wrapper can also hide the v1/v2 command difference.
+run-operation	Probably the most useful new one. List the macros by scanning macros/ for {% macro name(args) %}, pick one, prompt for each argument, then build the --args YAML for you. That YAML is easy to get wrong by hand.
+
+light wrapper: show then confirm
+
+retry	Show the last command and what failed, from run_results.json, then confirm. Best paired with failed, as we discussed.
+clean	List the clean-targets it will delete, then confirm, like ezgit clean.
+clone	Model picker plus --state pointing at a prod manifest. Useful, but only for people who use deferral and state.
+lint / format (v2 only)	Pick files, or default to the files git says have changed, then preview and confirm. Very ezgit-like, but v2 only for now.
+docs	generate, then offer to serve it. Small convenience.
+debug	Run it and explain the common failures in plain words. A target picker read from profiles.yml could be shared with every command's --target.
+
+Little or no benefit to wrapping with a runner, maybe dont do these
+
+deps, parse, init and help: these take nothing to choose, init is already interactive.
+source beyond freshness, and check (v2): niche.
+dbt platform CLI commands (cancel, environment, invocation, login, reattach): skip.
+system and wizard: skip.

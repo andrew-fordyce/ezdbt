@@ -1,6 +1,6 @@
 // models.go - the dbt model data that ezdbt's model commands (run, build, compile, test) work with:
 // the list of models or directories to pick from, matching a typed name or filter against it, the
-// -u / -d lineage flags, and --state's list of state: selectors. Each command's workflow lives in its own file.
+// -u / -d lineage flags, and --state's list of state: and result: selectors. Each command's workflow lives in its own file.
 package main
 
 import (

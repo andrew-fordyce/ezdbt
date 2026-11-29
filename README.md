@@ -9,12 +9,14 @@ ezdbt run     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [
 ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
+ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
 - `build` - build the chosen models (run, then test, seed and snapshot in DAG order)
 - `compile` - compile the chosen models (render Jinja and resolve references) without running them
 - `test` - run the tests attached to the chosen models (at the confirm prompt, `l` lists those tests)
+- `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 
 ## Installation
 
@@ -72,6 +74,20 @@ ezdbt compile
 ```
 
 Similar to `run`, but executes `dbt compile` instead (checks syntax and resolves references).
+
+### List what's in the project
+
+```bash
+ezdbt ls orders               # every model, test, seed, source... whose name or path contains "orders"
+ezdbt ls orders --type test   # just those tests (--type accepts model, test, seed, snapshot, source, ...)
+ezdbt ls stg_orders -d        # stg_orders and everything downstream of it
+```
+
+Runs `dbt ls --output json` and shows the result as one table (type, name, path), grouped by type
+with a count of each. Unlike dbt's `--select`, the text filter is a plain substring match on any
+resource's name or path, so it finds the tests, sources and seeds for something as well as its
+models. With `-u` / `-d` the filter instead chooses the models to start from (an exact name wins),
+and the list follows their lineage. Nothing is run in the warehouse.
 
 ## Model Selection Syntax
 
@@ -134,7 +150,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

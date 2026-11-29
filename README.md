@@ -11,6 +11,7 @@ ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--ex
 ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
+ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
@@ -19,6 +20,7 @@ ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 - `test` - run the tests attached to the chosen models (at the confirm prompt, `l` lists those tests)
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 - `snapshot` - take the chosen snapshots (pick by name, source model or file)
+- `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
 
 ## Installation
 
@@ -105,6 +107,20 @@ that only adds descriptions and columns doesn't add anything to the list. The pi
 snapshot copies (its `ref()` / `source()`). Afterwards it suggests `dbt run --select snapshot+` for
 the models built from the snapshots, since taking a snapshot doesn't update them.
 
+### Check source freshness
+
+```bash
+ezdbt freshness                  # pick from every source
+ezdbt freshness star             # pick from sources whose name or file contains "star"
+ezdbt freshness --tables claim   # pick single source tables instead of whole sources
+```
+
+Runs `dbt source freshness`, which every dbt version has (dbt v2's `dbt freshness` also covers
+models). Sources come from the `sources:` YAML under `model-paths`. The picker shows how many tables
+each source has and what freshness config it has: `warn/error set`, `loaded_at_field only` (no
+threshold to be stale against) or `not configured`. Afterwards it reads `target/sources.json`
+and lists every table that warned or errored, with how long ago it was last loaded.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -166,7 +182,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

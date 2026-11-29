@@ -50,6 +50,7 @@ build the dbt command line and the `l` preview, which keeps them easy to unit-te
 - `test.go` - `ezdbt test` (`-x`/`--fail-fast`; `l` lists the tests)
 - `ls.go` - `ezdbt ls` (read-only; parses `dbt ls --output json` and text-filters every resource type)
 - `snapshot.go` - `ezdbt snapshot` (finds snapshots in `snapshot-paths` itself: `.sql` blocks and YAML with `relation:`)
+- `freshness.go` - `ezdbt freshness` (sources from YAML, `--tables`; summarises `target/sources.json` afterwards)
 
 `models.go` holds only the data the model commands share: the model / directory list
 (`listModels`), exact-name and filter matching, and the `-u` / `-d` lineage flag (`depth`,

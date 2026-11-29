@@ -6,6 +6,7 @@
 //	ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 //	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
+//	ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -33,6 +34,7 @@ var commands = []command{
 	{"test", "interactively choose dbt models and run their tests", runTest},
 	{"ls", "list the project's models, tests, seeds and sources, filtered by text or lineage", runLs},
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
+	{"freshness", "interactively choose dbt sources and check how fresh their data is", runFreshness},
 }
 
 func usage(w io.Writer) {

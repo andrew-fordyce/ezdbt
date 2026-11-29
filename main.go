@@ -1,0 +1,59 @@
+// ezdbt - easy dbt. Friendly, interactive wrappers around common dbt commands.
+//
+//	ezdbt run    [scope] [text-filter] [--help]
+//	ezdbt build  [scope] [text-filter] [--help]
+//	ezdbt compile [scope] [text-filter] [--help]
+//
+// Scopes: -model, -file, -directory, -state
+// Text filters filter models/files/directories by name
+//
+// Every command also accepts --no-tip.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+type command struct {
+	name    string
+	summary string
+	run     func(args []string) int
+}
+
+var commands = []command{
+	{"run", "interactively choose dbt models and run them", runRunCommand},
+	{"build", "interactively choose dbt models and build them", runBuildCommand},
+	{"compile", "interactively choose dbt models and compile them", runCompileCommand},
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "usage: ezdbt <command> [options]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "commands:")
+	for _, c := range commands {
+		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.summary)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "run `ezdbt <command> --help` for a command's options")
+	fmt.Fprintln(w, "environment: NO_COLOR turns colours off; NONSENSE_NO_TIPS hides the explanatory tips")
+}
+
+func main() {
+	args := os.Args[1:]
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		usage(os.Stdout)
+		return
+	}
+
+	for _, c := range commands {
+		if c.name == args[0] {
+			useColor = os.Getenv("NO_COLOR") == "" && enableColor()
+			os.Exit(c.run(args[1:]))
+		}
+	}
+	fmt.Fprintf(os.Stderr, "ezdbt: unknown command %q\n\n", args[0])
+	usage(os.Stderr)
+	os.Exit(2)
+}

@@ -1,0 +1,6 @@
+ezdbt
+ezdbt.exe
+bin/
+*.test
+*.out
+.DS_Store

@@ -8,6 +8,7 @@
 //	ezdbt test stg_orders -d        test it and everything downstream of it (-d=2: two generations)
 //	ezdbt test --dir                pick directories and test every model in them
 //	ezdbt test stg_orders -x        stop at the first failing test (--fail-fast)
+//	ezdbt test --state              pick from dbt's state: selectors, e.g. state:modified (--state target)
 //
 // Also: --target X (a different profiles.yml target), --exclude X (a dbt selector to leave out).
 package main
@@ -15,21 +16,26 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
 // testRequest is one `dbt test`: what was chosen and the options that go with it.
 type testRequest struct {
-	selectors []string // model names, or path:dir with --dir
+	selectors []string // model names, path:dir with --dir, or state: selectors with --state
 	up, down  depth
 	exclude   string
 	target    string
+	state     string // the --state folder
 	failFast  bool
 }
 
 // args is the dbt test command line.
 func (r testRequest) args() []string {
 	args := []string{"test", "--select", withLineage(r.selectors, r.up, r.down)}
+	if r.state != "" {
+		args = append(args, "--state", r.state)
+	}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -60,6 +66,7 @@ func runTest(args []string) int {
 	fs, o := flagsFor("test", "[model | text-filter]")
 	var req testRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
+	state := fs.Bool("state", false, "pick dbt's state: selectors instead of models, compared with target/manifest.json")
 	fs.Var(&req.up, "u", "also test upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also test downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.failFast, "fail-fast", false, "stop at the first failing test")
@@ -84,14 +91,27 @@ func runTest(args []string) int {
 	cwd, _ := os.Getwd()
 	inProjectRoot := samePath(cwd, projectDir)
 
-	files, err := findDbtFiles(projectDir)
-	if err != nil {
-		fail("Error: could not read dbt models. Aborting.", err.Error())
+	var list modelList
+	if *state {
+		if *dirs {
+			fail("Error: --dir and --state can't be used together. Aborting.")
+		}
+		if req.state, err = stateDir(projectDir); err != nil {
+			fail("Error: --state needs the manifest.json written by an earlier dbt command. Aborting.",
+				err.Error()+". Run dbt once (e.g. ezdbt compile) before making your changes.")
+		}
+		say("DarkGray", "Comparing with "+filepath.Join(req.state, "manifest.json")+", written by the last dbt command.")
+		list = stateList()
+	} else {
+		files, err := findDbtFiles(projectDir)
+		if err != nil {
+			fail("Error: could not read dbt models. Aborting.", err.Error())
+		}
+		if len(files) == 0 {
+			fail("Error: no .sql or .py model files found in the project. Aborting.")
+		}
+		list = listModels(files, *dirs)
 	}
-	if len(files) == 0 {
-		fail("Error: no .sql or .py model files found in the project. Aborting.")
-	}
-	list := listModels(files, *dirs)
 
 	// an exact name tests straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
@@ -139,7 +159,11 @@ func runTest(args []string) int {
 	}
 	fmt.Println()
 
-	line, got := prompt("Input 'y' to test, 'l' to list the tests first (dbt ls), or 'q' to quit")
+	question := "Input 'y' to test, 'l' to list the tests first (dbt ls), or 'q' to quit"
+	if req.state != "" {
+		question = "Input 'y' to test, or 'q' to quit"
+	}
+	line, got := prompt(question)
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y":
 		if !got {
@@ -147,6 +171,10 @@ func runTest(args []string) int {
 			return 0
 		}
 	case "l":
+		if req.state != "" {
+			say("Red", "Error: 'l' isn't available with --state: dbt ls would overwrite the manifest being compared with. Aborting.")
+			return 1
+		}
 		fmt.Println()
 		return exitCode(runDbt(req.listArgs()...))
 	case "q":

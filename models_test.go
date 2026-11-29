@@ -1,8 +1,40 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
+
+func TestStateDir(t *testing.T) {
+	t.Setenv("DBT_TARGET_PATH", "")
+	project := t.TempDir()
+	if _, err := stateDir(project); err == nil {
+		t.Error("stateDir with no target/manifest.json: want an error")
+	}
+
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(project, "target", "manifest.json"), "{}")
+	if got, err := stateDir(project); err != nil || got != "target" {
+		t.Errorf("stateDir = %q, %v; want \"target\"", got, err)
+	}
+
+	// a target-path outside the project stays absolute, since it isn't under where dbt runs
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	write(filepath.Join(outside, "manifest.json"), "{}")
+	write(filepath.Join(project, "dbt_project.yml"), "name: x\ntarget-path: \""+filepath.ToSlash(outside)+"\"\n")
+	if got, err := stateDir(project); err != nil || got != outside {
+		t.Errorf("stateDir = %q, %v; want %q", got, err, outside)
+	}
+}
 
 func TestWithLineage(t *testing.T) {
 	var up, down depth

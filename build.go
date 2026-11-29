@@ -8,6 +8,7 @@
 //	ezdbt build stg_orders -d       build it and everything downstream of it (-d=2: two generations)
 //	ezdbt build --dir -u            pick directories, plus everything upstream of them
 //	ezdbt build --full-refresh      rebuild incremental models (and seeds) from scratch
+//	ezdbt build --state             pick from dbt's state: selectors, e.g. state:modified (--state target)
 //
 // Also: --target X (a different profiles.yml target), --exclude X (a dbt selector to leave out).
 package main
@@ -15,21 +16,26 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
 // buildRequest is one `dbt build`: what was chosen and the options that go with it.
 type buildRequest struct {
-	selectors   []string // model names, or path:dir with --dir
+	selectors   []string // model names, path:dir with --dir, or state: selectors with --state
 	up, down    depth
 	exclude     string
 	target      string
+	state       string // the --state folder
 	fullRefresh bool
 }
 
 // args is the dbt build command line.
 func (r buildRequest) args() []string {
 	args := []string{"build", "--select", withLineage(r.selectors, r.up, r.down)}
+	if r.state != "" {
+		args = append(args, "--state", r.state)
+	}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -60,6 +66,7 @@ func runBuild(args []string) int {
 	fs, o := flagsFor("build", "[model | text-filter]")
 	var req buildRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
+	state := fs.Bool("state", false, "pick dbt's state: selectors instead of models, compared with target/manifest.json")
 	fs.Var(&req.up, "u", "also build upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also build downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "rebuild incremental models and seeds from scratch")
@@ -83,14 +90,27 @@ func runBuild(args []string) int {
 	cwd, _ := os.Getwd()
 	inProjectRoot := samePath(cwd, projectDir)
 
-	files, err := findDbtFiles(projectDir)
-	if err != nil {
-		fail("Error: could not read dbt models. Aborting.", err.Error())
+	var list modelList
+	if *state {
+		if *dirs {
+			fail("Error: --dir and --state can't be used together. Aborting.")
+		}
+		if req.state, err = stateDir(projectDir); err != nil {
+			fail("Error: --state needs the manifest.json written by an earlier dbt command. Aborting.",
+				err.Error()+". Run dbt once (e.g. ezdbt compile) before making your changes.")
+		}
+		say("DarkGray", "Comparing with "+filepath.Join(req.state, "manifest.json")+", written by the last dbt command.")
+		list = stateList()
+	} else {
+		files, err := findDbtFiles(projectDir)
+		if err != nil {
+			fail("Error: could not read dbt models. Aborting.", err.Error())
+		}
+		if len(files) == 0 {
+			fail("Error: no .sql or .py model files found in the project. Aborting.")
+		}
+		list = listModels(files, *dirs)
 	}
-	if len(files) == 0 {
-		fail("Error: no .sql or .py model files found in the project. Aborting.")
-	}
-	list := listModels(files, *dirs)
 
 	// an exact name builds straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
@@ -138,7 +158,11 @@ func runBuild(args []string) int {
 	}
 	fmt.Println()
 
-	line, got := prompt("Input 'y' to build, 'l' to list everything it covers first (dbt ls), or 'q' to quit")
+	question := "Input 'y' to build, 'l' to list everything it covers first (dbt ls), or 'q' to quit"
+	if req.state != "" {
+		question = "Input 'y' to build, or 'q' to quit"
+	}
+	line, got := prompt(question)
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y":
 		if !got {
@@ -146,6 +170,10 @@ func runBuild(args []string) int {
 			return 0
 		}
 	case "l":
+		if req.state != "" {
+			say("Red", "Error: 'l' isn't available with --state: dbt ls would overwrite the manifest being compared with. Aborting.")
+			return 1
+		}
 		fmt.Println()
 		return exitCode(runDbt(req.listArgs()...))
 	case "q":

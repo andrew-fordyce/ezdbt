@@ -7,10 +7,10 @@ on from a table, shows the exact dbt command, and asks before running it.
 ## Commands
 
 ```
-ezdbt run       [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-ezdbt build     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-ezdbt compile   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
-ezdbt test      [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
+ezdbt run       [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt build     [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt compile   [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+ezdbt test      [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
@@ -55,6 +55,7 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share o
 | `stg_orders` | An exact name skips the picker and selects that model |
 | `orders` | Any other text filters the picker to models whose name or path contains it |
 | `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
+| `--state` | Pick dbt's `state:` selectors instead of models (`run`, `build`, `compile`, `test`; see below) |
 | `-u` / `-u=N` | Also select upstream parents: all generations (`+model`) or N (`N+model`) |
 | `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
 | `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
@@ -88,6 +89,40 @@ ezdbt test stg_orders -d -x              # test it and everything downstream, st
 
 `--full-refresh` is for `run` and `build`; `-x` / `--fail-fast` is for `test`, whose `l` preview
 lists the tests rather than the models. When a run fails, the command suggests `ezdbt retry`.
+
+### --state
+
+```bash
+ezdbt build --state           # pick from state:modified, state:new, state:old, state:unmodified
+ezdbt run state:modified -d --state   # run what changed, and everything downstream of it
+```
+
+`--state` swaps the model picker for dbt's `state:` selectors and adds `--state target` to the
+command, so dbt compares the project with the `manifest.json` in your target folder.
+
+**The weakness of comparing with `target/`:** it's the same folder dbt writes its artifacts to,
+so the baseline isn't fixed. It's whatever the last dbt command wrote:
+
+- Almost every dbt command (`ls`, `compile`, `run`, `test`, `docs generate`...) rewrites
+  `target/manifest.json`. So `state:modified` means "changed since the last dbt command", not
+  "since a point you chose".
+- Running any dbt command between editing and `--state` (including another ezdbt command, or an
+  editor extension that runs dbt in the background) quietly hides your changes.
+- Running the same `--state` selection twice picks nothing the second time, because the first run
+  moved the baseline.
+- The `l` preview isn't offered, because `dbt ls` would replace the manifest before the real
+  command ran.
+- dbt warns that the state and target folders are the same. That's expected here.
+
+dbt intends `--state` to point at a separate, fixed copy of the artifacts, usually production's,
+so that `state:modified` means "different from prod".
+
+**Coming later:**
+
+- **A remote state:** `--state` will be able to point at artifacts pulled down from elsewhere
+  (e.g. a prod `manifest.json` kept in a repo), giving a baseline that doesn't move.
+- **`result:` selectors:** `result:error`, `result:fail`, `result:warn`, `result:skipped` and
+  `result:success` will be added to the picker. They read `run_results.json` from the state folder.
 
 ### ls
 
@@ -192,7 +227,7 @@ project's `model-paths` (default `models`).
 
 ## Development
 
-See [DEVELOPMENT.md](DEVELOPMENT.md).
+See [ezdbt development](#ezdbt-development) below.
 
 ## License
 
@@ -211,7 +246,8 @@ Everything is one Go package (standard library only), so files share each other'
   renderer, `prompt`, the ID-selection grammar (`resolveSelection`), and flag parsing
   (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
 - `models.go` - what the model commands share: the model / directory pick list (`listModels`),
-  exact-name and text-filter matching, and the `-u` / `-d` lineage flag (`depth`, `withLineage`)
+  exact-name and text-filter matching, the `-u` / `-d` lineage flag (`depth`, `withLineage`), and
+  `--state`'s pick list and folder (`stateList`, `stateDir`)
 - `<command>.go` - one file per command, holding its whole workflow
 - `term_windows.go` / `term_notwindows.go` - turn on ANSI colour (chosen per OS at build time)
 
@@ -277,7 +313,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test, ls, snapshot, freshness, retry, docs, debug, format.
+Done: run, build, compile, test (all with --state), ls, snapshot, freshness, retry, docs, debug, format.
 
 Still worth doing (picker):
 - seed - pick from the CSVs under seed-paths, filter by text, --full-refresh. A near-copy of run.go.
@@ -294,5 +330,10 @@ Light or no wrapper:
 - source beyond freshness, check (v2): niche.
 - dbt platform CLI (cancel, environment, invocation, login, reattach), system, wizard: skip.
 
-Not yet ported from Start-Dbt.ps1: state mode (`state:modified` against a prod manifest), showing
-which models have recent git changes, the dbt Fusion `dbtf` alias, and Sync-DbtVersion.ps1.
+State mode next steps:
+- --state DIR, for a state pulled down from a repo (e.g. a prod manifest) instead of target/.
+- result: selectors (result:error, result:fail, result:warn, result:skipped, result:success), which
+  read run_results.json from the same folder.
+
+Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
+`dbtf` alias, and Sync-DbtVersion.ps1.

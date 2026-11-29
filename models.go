@@ -1,6 +1,6 @@
 // models.go - the dbt model data that ezdbt's model commands (run, build, compile, test) work with:
-// the list of models or directories to pick from, matching a typed name or filter against it, and
-// the -u / -d lineage flags. Each command's workflow lives in its own file.
+// the list of models or directories to pick from, matching a typed name or filter against it, the
+// -u / -d lineage flags, and --state's list of state: selectors. Each command's workflow lives in its own file.
 package main
 
 import (
@@ -163,6 +163,46 @@ func filterItems(items []pickItem, filter string) []pickItem {
 		}
 	}
 	return kept
+}
+
+// ---------- state (--state) ----------
+
+// stateList is the --state pick list: dbt's state: selectors, which compare the project with the
+// manifest.json in the --state folder.
+func stateList() modelList {
+	selectors := [][2]string{
+		{"state:modified", "new, plus anything changed: its SQL, config, or the macros and vars it uses"},
+		{"state:new", "not in the manifest: added since"},
+		{"state:old", "already in the manifest"},
+		{"state:unmodified", "in the manifest and unchanged"},
+	}
+	items := make([]pickItem, len(selectors))
+	for i, s := range selectors {
+		items[i] = pickItem{
+			name:     s[0],
+			selector: s[0],
+			search:   s[0],
+			cells:    []cell{{text: s[0]}, {text: s[1], color: "DarkGray"}},
+		}
+	}
+	return modelList{items, "state selector", "state selectors", []string{"Selector", "Selects"}}
+}
+
+// stateDir is the folder for --state: the project's target folder, whose manifest.json is what the
+// last dbt command wrote. It's relative to the project when inside it, since dbt runs from there.
+//
+// target/ is a moving baseline: nearly every dbt command rewrites manifest.json, so state:modified
+// means "since the last dbt command". A fixed remote state (e.g. a prod manifest pulled from a repo)
+// and the result: selectors are planned; see the --state section of README.md.
+func stateDir(projectDir string) (string, error) {
+	dir := filepath.Clean(targetDir(projectDir))
+	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
+		return "", fmt.Errorf("no manifest.json in %s", dir)
+	}
+	if rel, err := filepath.Rel(projectDir, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return rel, nil
+	}
+	return dir, nil
 }
 
 // ---------- small helpers ----------

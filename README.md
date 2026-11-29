@@ -15,6 +15,7 @@ ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 ezdbt retry
 ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 ezdbt debug   [target | text-filter] [--connection]
+ezdbt format  [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 ```
 
 - `run` - run the chosen models
@@ -27,6 +28,7 @@ ezdbt debug   [target | text-filter] [--connection]
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
 - `docs` - choose models, generate the docs site with catalog queries for just those (`dbt docs generate --select`), then serve it (`dbt docs serve`)
 - `debug` - choose a target from your profile, see its connection settings and any unset env vars, then check it (`dbt debug`)
+- `format` - choose models or directories and format their SQL with your `.sqlfluff` layout rules, optionally checking first (`dbt format`, dbt v2)
 
 ## Installation
 
@@ -170,6 +172,20 @@ filling in `env_var()` values from your environment. Any environment variable a 
 isn't set is flagged before dbt runs, since that's the most common reason `dbt debug` fails. If the
 profile can't be read, it runs plain `dbt debug`, which explains what's wrong.
 
+### Format SQL
+
+```bash
+ezdbt format                  # pick models ('a' for every SQL file in the project)
+ezdbt format --dir            # pick directories
+ezdbt format --check          # only report what isn't formatted; change nothing
+ezdbt format -l indent=2      # override a layout rule for this run (repeatable)
+```
+
+Runs `dbt format` (dbt v2) on the picked model files or directories, one run per path since dbt
+format takes a single path. At the prompt, `c` checks first with `dbt format --check`, lists the
+files that need formatting, and then formats just those. Formatting rewrites files in place, so
+review the result with `git diff`.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -231,7 +247,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go`, `docs.go`, `debug.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go`, `freshness.go`, `retry.go`, `docs.go`, `debug.go`, `format.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

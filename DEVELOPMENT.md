@@ -54,6 +54,7 @@ build the dbt command line and the `l` preview, which keeps them easy to unit-te
 - `retry.go` - `ezdbt retry` (no picker; shows the last command and what failed from `run_results.json`, then confirms)
 - `docs.go` - `ezdbt docs` (model picker; 'a' leaves `--select` off for the whole project; generates then serves, stopping cleanly on Ctrl+C)
 - `debug.go` - `ezdbt debug` (target picker; reads the project's profile from profiles.yml by hand, fills in `env_var()` values and flags unset ones)
+- `format.go` - `ezdbt format` (model/dir picker over .sql files; selectors are file paths, one `dbt format` per path; optional `--check` pass first)
 
 `common.go` also has the dbt artifact helpers several commands share: `targetDir` (where dbt writes
 `run_results.json` / `sources.json`) and `age`.

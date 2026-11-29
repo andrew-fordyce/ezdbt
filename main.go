@@ -10,6 +10,7 @@
 //	ezdbt retry
 //	ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 //	ezdbt debug   [target | text-filter] [--connection]
+//	ezdbt format  [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -41,6 +42,7 @@ var commands = []command{
 	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},
 	{"docs", "interactively choose dbt models, generate their docs and serve them", runDocs},
 	{"debug", "interactively choose a profile target and check its setup and connection", runDebug},
+	{"format", "interactively choose dbt models and format their SQL (dbt v2)", runFormat},
 }
 
 func usage(w io.Writer) {

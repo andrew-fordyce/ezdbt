@@ -14,7 +14,7 @@
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
-// --state picks dbt's state: selectors instead, compared with the manifest.json in target/.
+// --state picks dbt's state: and result: selectors instead, read from target/.
 // -u / -d add upstream parents / downstream children (dbt's + operator), optionally N generations.
 //
 // Every command also accepts --no-tip.

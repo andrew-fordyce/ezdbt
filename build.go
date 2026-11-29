@@ -8,7 +8,7 @@
 //	ezdbt build stg_orders -d       build it and everything downstream of it (-d=2: two generations)
 //	ezdbt build --dir -u            pick directories, plus everything upstream of them
 //	ezdbt build --full-refresh      rebuild incremental models (and seeds) from scratch
-//	ezdbt build --state             pick from dbt's state: selectors, e.g. state:modified (--state target)
+//	ezdbt build --state             pick from dbt's state: / result: selectors, e.g. state:modified (--state target)
 //
 // Also: --target X (a different profiles.yml target), --exclude X (a dbt selector to leave out).
 package main
@@ -66,7 +66,7 @@ func runBuild(args []string) int {
 	fs, o := flagsFor("build", "[model | text-filter]")
 	var req buildRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
-	state := fs.Bool("state", false, "pick dbt's state: selectors instead of models, compared with target/manifest.json")
+	state := fs.Bool("state", false, "pick dbt's state: and result: selectors instead of models, read from target/")
 	fs.Var(&req.up, "u", "also build upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also build downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "rebuild incremental models and seeds from scratch")
@@ -95,12 +95,16 @@ func runBuild(args []string) int {
 		if *dirs {
 			fail("Error: --dir and --state can't be used together. Aborting.")
 		}
-		if req.state, err = stateDir(projectDir); err != nil {
+		var results bool
+		if req.state, results, err = stateDir(projectDir); err != nil {
 			fail("Error: --state needs the manifest.json written by an earlier dbt command. Aborting.",
 				err.Error()+". Run dbt once (e.g. ezdbt compile) before making your changes.")
 		}
 		say("DarkGray", "Comparing with "+filepath.Join(req.state, "manifest.json")+", written by the last dbt command.")
-		list = stateList()
+		if !results {
+			say("DarkGray", "No run_results.json there yet, so the result: selectors aren't listed.")
+		}
+		list = stateList(results)
 	} else {
 		files, err := findDbtFiles(projectDir)
 		if err != nil {

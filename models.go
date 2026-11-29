@@ -168,13 +168,24 @@ func filterItems(items []pickItem, filter string) []pickItem {
 // ---------- state (--state) ----------
 
 // stateList is the --state pick list: dbt's state: selectors, which compare the project with the
-// manifest.json in the --state folder.
-func stateList() modelList {
+// manifest.json in the --state folder, then with results its result: selectors, which pick by
+// status in that folder's run_results.json.
+func stateList(results bool) modelList {
 	selectors := [][2]string{
 		{"state:modified", "new, plus anything changed: its SQL, config, or the macros and vars it uses"},
 		{"state:new", "not in the manifest: added since"},
 		{"state:old", "already in the manifest"},
 		{"state:unmodified", "in the manifest and unchanged"},
+	}
+	if results {
+		selectors = append(selectors, [][2]string{
+			{"result:error", "errored in the last command"},
+			{"result:fail", "tests that failed"},
+			{"result:warn", "tests that warned"},
+			{"result:skipped", "skipped because something upstream errored or failed"},
+			{"result:success", "models, seeds and snapshots that succeeded"},
+			{"result:pass", "tests that passed"},
+		}...)
 	}
 	items := make([]pickItem, len(selectors))
 	for i, s := range selectors {
@@ -188,21 +199,25 @@ func stateList() modelList {
 	return modelList{items, "state selector", "state selectors", []string{"Selector", "Selects"}}
 }
 
-// stateDir is the folder for --state: the project's target folder, whose manifest.json is what the
-// last dbt command wrote. It's relative to the project when inside it, since dbt runs from there.
+// stateDir is the folder for --state: the project's target folder, whose manifest.json and
+// run_results.json are what the last dbt command wrote. It's relative to the project when inside
+// it, since dbt runs from there. results reports whether run_results.json is there too, which the
+// result: selectors need.
 //
 // target/ is a moving baseline: nearly every dbt command rewrites manifest.json, so state:modified
-// means "since the last dbt command". A fixed remote state (e.g. a prod manifest pulled from a repo)
-// and the result: selectors are planned; see the --state section of README.md.
-func stateDir(projectDir string) (string, error) {
-	dir := filepath.Clean(targetDir(projectDir))
+// means "since the last dbt command", and result: means "in the last command that ran nodes". A fixed
+// remote state (e.g. a prod manifest pulled from a repo) is planned; see the --state section of README.md.
+func stateDir(projectDir string) (dir string, results bool, err error) {
+	dir = filepath.Clean(targetDir(projectDir))
 	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
-		return "", fmt.Errorf("no manifest.json in %s", dir)
+		return "", false, fmt.Errorf("no manifest.json in %s", dir)
 	}
+	_, rerr := os.Stat(filepath.Join(dir, "run_results.json"))
+	results = rerr == nil
 	if rel, err := filepath.Rel(projectDir, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return rel, nil
+		return rel, results, nil
 	}
-	return dir, nil
+	return dir, results, nil
 }
 
 // ---------- small helpers ----------

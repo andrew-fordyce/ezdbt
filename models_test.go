@@ -9,7 +9,7 @@ import (
 func TestStateDir(t *testing.T) {
 	t.Setenv("DBT_TARGET_PATH", "")
 	project := t.TempDir()
-	if _, err := stateDir(project); err == nil {
+	if _, _, err := stateDir(project); err == nil {
 		t.Error("stateDir with no target/manifest.json: want an error")
 	}
 
@@ -23,15 +23,19 @@ func TestStateDir(t *testing.T) {
 		}
 	}
 	write(filepath.Join(project, "target", "manifest.json"), "{}")
-	if got, err := stateDir(project); err != nil || got != "target" {
-		t.Errorf("stateDir = %q, %v; want \"target\"", got, err)
+	if got, results, err := stateDir(project); err != nil || got != "target" || results {
+		t.Errorf("stateDir = %q, %v, %v; want \"target\", no results", got, results, err)
+	}
+	write(filepath.Join(project, "target", "run_results.json"), "{}")
+	if _, results, _ := stateDir(project); !results {
+		t.Error("stateDir with run_results.json: want results")
 	}
 
 	// a target-path outside the project stays absolute, since it isn't under where dbt runs
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	write(filepath.Join(outside, "manifest.json"), "{}")
 	write(filepath.Join(project, "dbt_project.yml"), "name: x\ntarget-path: \""+filepath.ToSlash(outside)+"\"\n")
-	if got, err := stateDir(project); err != nil || got != outside {
+	if got, _, err := stateDir(project); err != nil || got != outside {
 		t.Errorf("stateDir = %q, %v; want %q", got, err, outside)
 	}
 }

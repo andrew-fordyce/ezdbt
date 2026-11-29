@@ -55,7 +55,7 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share o
 | `stg_orders` | An exact name skips the picker and selects that model |
 | `orders` | Any other text filters the picker to models whose name or path contains it |
 | `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
-| `--state` | Pick dbt's `state:` selectors instead of models (`run`, `build`, `compile`, `test`; see below) |
+| `--state` | Pick dbt's `state:` and `result:` selectors instead of models (`run`, `build`, `compile`, `test`; see below) |
 | `-u` / `-u=N` | Also select upstream parents: all generations (`+model`) or N (`N+model`) |
 | `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
 | `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
@@ -93,12 +93,23 @@ lists the tests rather than the models. When a run fails, the command suggests `
 ### --state
 
 ```bash
-ezdbt build --state           # pick from state:modified, state:new, state:old, state:unmodified
-ezdbt run state:modified -d --state   # run what changed, and everything downstream of it
+ezdbt build --state                      # pick from the state: and result: selectors
+ezdbt run state:modified -d --state      # run what changed, and everything downstream of it
+ezdbt build --state result -d            # pick from the result: selectors, plus everything downstream
 ```
 
-`--state` swaps the model picker for dbt's `state:` selectors and adds `--state target` to the
-command, so dbt compares the project with the `manifest.json` in your target folder.
+`--state` swaps the model picker for dbt's state selectors and adds `--state target` to the
+command, so dbt reads the artifacts in your target folder:
+
+- `state:modified`, `state:new`, `state:old` and `state:unmodified` compare the project with
+  `manifest.json`.
+- `result:error`, `result:fail`, `result:warn`, `result:skipped`, `result:success` and
+  `result:pass` pick by each node's status in `run_results.json`. They're only listed once that file
+  exists. `fail`, `warn` and `pass` are test statuses; `success` is for models, seeds and snapshots.
+
+You can combine them, e.g. `state:modified result:error` (what changed, plus what errored). Picking
+`result:error result:skipped` with `-d` is close to `ezdbt retry`, but it can be combined with the
+other selectors and flags. `retry` reruns exactly the last command.
 
 **The weakness of comparing with `target/`:** it's the same folder dbt writes its artifacts to,
 so the baseline isn't fixed. It's whatever the last dbt command wrote:
@@ -106,6 +117,8 @@ so the baseline isn't fixed. It's whatever the last dbt command wrote:
 - Almost every dbt command (`ls`, `compile`, `run`, `test`, `docs generate`...) rewrites
   `target/manifest.json`. So `state:modified` means "changed since the last dbt command", not
   "since a point you chose".
+- `run_results.json` is rewritten by every command that runs nodes (including `compile`), so
+  `result:` describes only the last of those commands.
 - Running any dbt command between editing and `--state` (including another ezdbt command, or an
   editor extension that runs dbt in the background) quietly hides your changes.
 - Running the same `--state` selection twice picks nothing the second time, because the first run
@@ -117,12 +130,8 @@ so the baseline isn't fixed. It's whatever the last dbt command wrote:
 dbt intends `--state` to point at a separate, fixed copy of the artifacts, usually production's,
 so that `state:modified` means "different from prod".
 
-**Coming later:**
-
-- **A remote state:** `--state` will be able to point at artifacts pulled down from elsewhere
-  (e.g. a prod `manifest.json` kept in a repo), giving a baseline that doesn't move.
-- **`result:` selectors:** `result:error`, `result:fail`, `result:warn`, `result:skipped` and
-  `result:success` will be added to the picker. They read `run_results.json` from the state folder.
+**Coming later:** a remote state. `--state` will be able to point at artifacts pulled down from
+elsewhere (e.g. a prod `manifest.json` kept in a repo), giving a baseline that doesn't move.
 
 ### ls
 
@@ -313,7 +322,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state), ls, snapshot, freshness, retry, docs, debug, format.
+Done: run, build, compile, test (all with --state, state: and result:), ls, snapshot, freshness, retry, docs, debug, format.
 
 Still worth doing (picker):
 - seed - pick from the CSVs under seed-paths, filter by text, --full-refresh. A near-copy of run.go.
@@ -332,8 +341,6 @@ Light or no wrapper:
 
 State mode next steps:
 - --state DIR, for a state pulled down from a repo (e.g. a prod manifest) instead of target/.
-- result: selectors (result:error, result:fail, result:warn, result:skipped, result:success), which
-  read run_results.json from the same folder.
 
 Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
 `dbtf` alias, and Sync-DbtVersion.ps1.

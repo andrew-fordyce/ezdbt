@@ -10,6 +10,7 @@ ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [
 ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
+ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
@@ -17,6 +18,7 @@ ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X
 - `compile` - compile the chosen models (render Jinja and resolve references) without running them
 - `test` - run the tests attached to the chosen models (at the confirm prompt, `l` lists those tests)
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
+- `snapshot` - take the chosen snapshots (pick by name, source model or file)
 
 ## Installation
 
@@ -89,6 +91,20 @@ resource's name or path, so it finds the tests, sources and seeds for something 
 models. With `-u` / `-d` the filter instead chooses the models to start from (an exact name wins),
 and the list follows their lineage. Nothing is run in the warehouse.
 
+### Take snapshots
+
+```bash
+ezdbt snapshot                   # pick from every snapshot
+ezdbt snapshot orders_snapshot   # take that snapshot straight away
+ezdbt snapshot orders            # pick from snapshots whose name, source model or file contains "orders"
+```
+
+Finds the snapshots under the project's `snapshot-paths`: `{% snapshot name %}` blocks in `.sql`
+files, and YAML `snapshots:` entries that have a `relation:` (dbt 1.9+). A `snapshots:` YAML file
+that only adds descriptions and columns doesn't add anything to the list. The picker shows what each
+snapshot copies (its `ref()` / `source()`). Afterwards it suggests `dbt run --select snapshot+` for
+the models built from the snapshots, since taking a snapshot doesn't update them.
+
 ## Model Selection Syntax
 
 At the selection prompt, you can:
@@ -150,7 +166,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go` - One file per command, each holding its whole workflow, wired up in `main.go`
+- `run.go`, `build.go`, `compile.go`, `test.go`, `ls.go`, `snapshot.go` - One file per command, each holding its whole workflow, wired up in `main.go`
 - `models.go` - Model data the commands share (model/directory lists, name matching, `-u`/`-d` lineage)
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 

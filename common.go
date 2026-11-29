@@ -244,9 +244,14 @@ type dbtFile struct {
 	Modified  string
 }
 
-// modelPaths reads model-paths from dbt_project.yml content, in either YAML list style
-// (["a", "b"] or "- a" lines). Without the setting, dbt uses "models".
+// modelPaths reads model-paths from dbt_project.yml content. Without the setting, dbt uses "models".
 func modelPaths(projectYml string) []string {
+	return projectPaths(projectYml, "model-paths", "models")
+}
+
+// projectPaths reads a list setting such as model-paths from dbt_project.yml content, in either
+// YAML list style (["a", "b"] or "- a" lines), falling back to def when it isn't set.
+func projectPaths(projectYml, key, def string) []string {
 	unquote := func(s string) string {
 		if i := strings.Index(s, " #"); i >= 0 {
 			s = s[:i]
@@ -255,7 +260,7 @@ func modelPaths(projectYml string) []string {
 	}
 	lines := strings.Split(strings.ReplaceAll(projectYml, "\r\n", "\n"), "\n")
 	for i, line := range lines {
-		rest, found := strings.CutPrefix(line, "model-paths:")
+		rest, found := strings.CutPrefix(line, key+":")
 		if !found {
 			continue
 		}
@@ -285,7 +290,7 @@ func modelPaths(projectYml string) []string {
 			return paths
 		}
 	}
-	return []string{"models"}
+	return []string{def}
 }
 
 // findDbtFiles finds the .sql and .py model files under the project's model paths.

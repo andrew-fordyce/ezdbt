@@ -51,6 +51,17 @@ func TestDbtArgs(t *testing.T) {
 	if err := so.up.Set("0"); err == nil {
 		t.Error("depth.Set(\"0\") should fail")
 	}
+
+	ff := selectOptions{failFast: true}
+	if got, want := ff.dbtArgs("test", []string{"a"}), []string{"test", "--select", "a", "--fail-fast"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("dbtArgs(test) = %q, want %q", got, want)
+	}
+	if got, want := ff.listArgs("test", []string{"a"}), []string{"ls", "--select", "a", "--resource-type", "test"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("listArgs(test) = %q, want %q", got, want)
+	}
+	if got := ff.listArgs("run", []string{"a"}); slices.Contains(got, "--resource-type") {
+		t.Errorf("listArgs(run) should not restrict the resource type: %q", got)
+	}
 }
 
 func TestModelPaths(t *testing.T) {

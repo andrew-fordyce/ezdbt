@@ -8,11 +8,13 @@ Friendly, interactive Go wrappers around dbt commands. Inspired by the PowerShel
 ezdbt run     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
 - `build` - build the chosen models (run, then test, seed and snapshot in DAG order)
 - `compile` - compile the chosen models (render Jinja and resolve references) without running them
+- `test` - run the tests attached to the chosen models (at the confirm prompt, `l` lists those tests)
 
 ## Installation
 
@@ -49,6 +51,7 @@ This command:
 | `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
 | `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
 | `--full-refresh` | Rebuild incremental models from scratch (`run` and `build` only) |
+| `-x` / `--fail-fast` | Stop at the first failing test (`test` only) |
 | `--target X` | Use a profiles.yml target other than the default |
 
 Flags can go before or after the model/filter argument. Use `-u=2`, not `-u 2`: a separate `2` is
@@ -119,6 +122,9 @@ ezdbt build --dir -u=1 --target prod
 # Compile everything in a directory except slow models
 ezdbt compile models/marts --dir --exclude tag:slow
 
+# Test a model and everything downstream of it, stopping at the first failure
+ezdbt test stg_orders -d -x
+
 # Without tips
 ezdbt run --no-tip
 ```
@@ -128,7 +134,7 @@ ezdbt run --no-tip
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go` - The shared selection flow behind run, build, and compile
+- `run.go` - The shared selection flow behind run, build, compile, and test
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 
 ## License

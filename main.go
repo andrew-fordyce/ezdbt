@@ -3,6 +3,7 @@
 //	ezdbt run     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 //	ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 //	ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+//	ezdbt test    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -27,6 +28,7 @@ var commands = []command{
 	{"run", "interactively choose dbt models and run them", runRunCommand},
 	{"build", "interactively choose dbt models and build them", runBuildCommand},
 	{"compile", "interactively choose dbt models and compile them", runCompileCommand},
+	{"test", "interactively choose dbt models and run their tests", runTestCommand},
 }
 
 func usage(w io.Writer) {

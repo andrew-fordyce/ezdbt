@@ -1,4 +1,4 @@
-// run.go - ezdbt run, build and compile: choose dbt models (or directories of models) and hand
+// run.go - ezdbt run, build, compile and test: choose dbt models (or directories of models) and hand
 // them to dbt with a --select built from the choice plus any lineage and option flags.
 package main
 
@@ -16,23 +16,28 @@ type modelCommand struct {
 	name        string
 	tip         string
 	fullRefresh bool // whether dbt accepts --full-refresh for this command
+	failFast    bool // whether ezdbt offers -x / --fail-fast for this command
 }
 
 var (
 	runCommand = modelCommand{"run",
 		"This command runs dbt models. Pass a model name to run it straight away, or text to filter the list, " +
-			"then pick exactly which models to run.", true}
+			"then pick exactly which models to run.", true, false}
 	buildCommand = modelCommand{"build",
 		"This command builds dbt models (runs them, then tests, seeds and snapshots them in DAG order). " +
-			"Pass a model name to build it straight away, or text to filter the list.", true}
+			"Pass a model name to build it straight away, or text to filter the list.", true, false}
 	compileCommand = modelCommand{"compile",
 		"This command compiles dbt models (renders Jinja and resolves references) without running them. " +
-			"Pass a model name to compile it straight away, or text to filter the list.", false}
+			"Pass a model name to compile it straight away, or text to filter the list.", false, false}
+	testCommand = modelCommand{"test",
+		"This command runs the dbt tests attached to the models you choose (data tests and unit tests). " +
+			"Pass a model name to test it straight away, or text to filter the list.", false, true}
 )
 
 func runRunCommand(args []string) int     { return runModelCommand(runCommand, args) }
 func runBuildCommand(args []string) int   { return runModelCommand(buildCommand, args) }
 func runCompileCommand(args []string) int { return runModelCommand(compileCommand, args) }
+func runTestCommand(args []string) int    { return runModelCommand(testCommand, args) }
 
 // depth is a lineage flag (-u / -d). On its own it means "all generations"; -u=N limits it to N.
 type depth struct {
@@ -86,6 +91,7 @@ type selectOptions struct {
 	dir         bool
 	up, down    depth
 	fullRefresh bool
+	failFast    bool
 	target      string
 	exclude     string
 }
@@ -103,8 +109,21 @@ func (so selectOptions) dbtArgs(command string, selectors []string) []string {
 	if so.fullRefresh && command != "ls" {
 		args = append(args, "--full-refresh")
 	}
+	if so.failFast && command != "ls" {
+		args = append(args, "--fail-fast")
+	}
 	if so.target != "" {
 		args = append(args, "--target", so.target)
+	}
+	return args
+}
+
+// listArgs builds the dbt ls preview for command. For test it lists the tests that would run
+// rather than the models they are attached to.
+func (so selectOptions) listArgs(command string, selectors []string) []string {
+	args := so.dbtArgs("ls", selectors)
+	if command == "test" {
+		args = append(args, "--resource-type", "test")
 	}
 	return args
 }
@@ -183,6 +202,10 @@ func runModelCommand(c modelCommand, args []string) int {
 	fs.Var(&so.down, "d", "also select downstream children (-d=N for N generations)")
 	if c.fullRefresh {
 		fs.BoolVar(&so.fullRefresh, "full-refresh", false, "rebuild incremental models from scratch")
+	}
+	if c.failFast {
+		fs.BoolVar(&so.failFast, "fail-fast", false, "stop at the first failure")
+		fs.BoolVar(&so.failFast, "x", false, "same as --fail-fast")
 	}
 	fs.StringVar(&so.target, "target", "", "profiles.yml target to use instead of the default")
 	fs.StringVar(&so.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
@@ -263,7 +286,7 @@ func runModelCommand(c modelCommand, args []string) int {
 		return exitCode(runDbt(so.dbtArgs(c.name, selectors)...))
 	case "l":
 		fmt.Println()
-		return exitCode(runDbt(so.dbtArgs("ls", selectors)...))
+		return exitCode(runDbt(so.listArgs(c.name, selectors)...))
 	case "q":
 		say("DarkGray", "Quit.")
 		return 0

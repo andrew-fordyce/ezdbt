@@ -1,11 +1,12 @@
 // ezdbt - easy dbt. Friendly, interactive wrappers around common dbt commands.
 //
-//	ezdbt run    [scope] [text-filter] [--help]
-//	ezdbt build  [scope] [text-filter] [--help]
-//	ezdbt compile [scope] [text-filter] [--help]
+//	ezdbt run     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+//	ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+//	ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 //
-// Scopes: -model, -file, -directory, -state
-// Text filters filter models/files/directories by name
+// An exact model name selects that model straight away; any other text filters the picker list by
+// model name or path. --dir picks directories (path: selectors) instead of single models.
+// -u / -d add upstream parents / downstream children (dbt's + operator), optionally N generations.
 //
 // Every command also accepts --no-tip.
 package main

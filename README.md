@@ -4,9 +4,15 @@ Friendly, interactive Go wrappers around dbt commands. Inspired by the PowerShel
 
 ## Commands
 
-- `ezdbt run` - Interactively choose dbt models and run them
-- `ezdbt build` - Build models interactively (runs models, then tests)
-- `ezdbt compile` - Compile models interactively (checks syntax and resolves references)
+```
+ezdbt run     [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt build   [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt compile [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+```
+
+- `run` - run the chosen models
+- `build` - build the chosen models (run, then test, seed and snapshot in DAG order)
+- `compile` - compile the chosen models (render Jinja and resolve references) without running them
 
 ## Installation
 
@@ -26,11 +32,27 @@ ezdbt run
 
 This command:
 1. Finds your dbt project (looks for `dbt_project.yml`)
-2. Scans for all `.sql` and `.py` model files
+2. Scans the project's `model-paths` for `.sql` and `.py` model files
 3. Presents an interactive table of available models
 4. Lets you select which models to run by ID, range, or exclusion
 5. Shows the command that will be executed
-6. Confirms before running `dbt run`
+6. Confirms before running `dbt run` from the project root
+
+### Choosing what to select
+
+| Argument / flag | Effect |
+|-----------------|--------|
+| `stg_orders` | An exact model name skips the picker and selects that model |
+| `orders` | Any other text filters the picker to models whose name or path contains it |
+| `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
+| `-u` / `-u=N` | Also select upstream parents: all generations (`+model`) or N (`N+model`) |
+| `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
+| `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
+| `--full-refresh` | Rebuild incremental models from scratch (`run` and `build` only) |
+| `--target X` | Use a profiles.yml target other than the default |
+
+Flags can go before or after the model/filter argument. Use `-u=2`, not `-u 2`: a separate `2` is
+read as a text filter.
 
 ### Build models
 
@@ -67,9 +89,11 @@ After showing the dbt command, you can:
 ## Project Detection
 
 ezdbt finds your dbt project by:
-1. Checking the `-ProjectDir` environment variable (or DBT_PROJECT_DIR)
+1. Checking the `DBT_PROJECT_DIR` environment variable
 2. Searching from the current directory upward for `dbt_project.yml`
 3. Checking the git repository root
+
+dbt is then run from the project root, so ezdbt works from any subfolder.
 
 ## Environment Variables
 
@@ -83,20 +107,20 @@ ezdbt finds your dbt project by:
 # Interactive model selection
 ezdbt run
 
-# Build with confirmation
-ezdbt build
+# Run one model and everything downstream of it, rebuilding incrementals
+ezdbt run stg_orders -d --full-refresh
 
-# Compile and list first
-ezdbt compile
+# Pick from models whose name or path contains "finance"
+ezdbt build finance
+
+# Pick whole directories, with one generation of parents, against the prod target
+ezdbt build --dir -u=1 --target prod
+
+# Compile everything in a directory except slow models
+ezdbt compile models/marts --dir --exclude tag:slow
 
 # Without tips
 ezdbt run --no-tip
-
-# Run, then select "1-5" at the prompt
-ezdbt run
-# ... shows available models ...
-# Input your selection: 1-5
-# Lists the command and shows confirmation
 ```
 
 ## Development
@@ -104,7 +128,7 @@ ezdbt run
 The project follows the same structure as [ezgit](https://github.com/yourusername/ezgit):
 - `main.go` - Command routing and entry point
 - `common.go` - Shared utilities (output, dbt execution, project detection, tables, input)
-- `run.go` - Implementation of run, build, and compile commands
+- `run.go` - The shared selection flow behind run, build, and compile
 - `term_*.go` - Platform-specific color support (Windows/Unix)
 
 ## License

@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,10 +64,20 @@ func fail(msg string, guidance ...string) {
 
 // ---------- running dbt ----------
 
+// dbtWorkDir is the folder dbt runs in ("" = the current folder). Commands set it to the dbt
+// project root, because dbt resolves dbt_project.yml and path: selectors from where it runs.
+var dbtWorkDir string
+
+func dbtCommand(args ...string) *exec.Cmd {
+	cmd := exec.Command("dbt", args...)
+	cmd.Dir = dbtWorkDir
+	return cmd
+}
+
 // dbtCode runs a dbt command and returns its captured output and exit code (-1 if dbt could not
 // be run at all). Some dbt commands use the exit code to convey status.
 func dbtCode(args ...string) (string, int) {
-	out, err := exec.Command("dbt", args...).Output()
+	out, err := dbtCommand(args...).Output()
 	if err == nil {
 		return string(out), 0
 	}
@@ -93,7 +103,7 @@ func runDbt(args ...string) bool {
 
 // runDbtEnv is runDbt with extra environment variables (KEY=value) set for that one command.
 func runDbtEnv(extraEnv []string, args ...string) bool {
-	cmd := exec.Command("dbt", args...)
+	cmd := dbtCommand(args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if len(extraEnv) > 0 {
 		cmd.Env = append(os.Environ(), extraEnv...)
@@ -234,38 +244,61 @@ type dbtFile struct {
 	Modified  string
 }
 
-// findDbtFiles searches for .sql files in the dbt models directory
-func findDbtFiles(projectDir string) ([]dbtFile, error) {
-	modelPaths := []string{"models"}
-
-	// Try to get model paths from dbt_project.yml
-	projectYml := filepath.Join(projectDir, "dbt_project.yml")
-	if data, err := os.ReadFile(projectYml); err == nil {
-		content := string(data)
-		if strings.Contains(content, "model-paths:") {
-			lines := strings.Split(content, "\n")
-			for i, line := range lines {
-				if strings.Contains(line, "model-paths:") {
-					// Parse YAML list format
-					for j := i + 1; j < len(lines); j++ {
-						l := strings.TrimSpace(lines[j])
-						if strings.HasPrefix(l, "-") {
-							path := strings.TrimSpace(strings.TrimPrefix(l, "-"))
-							if path != "" {
-								modelPaths = append(modelPaths, path)
-							}
-						} else if !strings.HasPrefix(l, " ") {
-							break
-						}
-					}
+// modelPaths reads model-paths from dbt_project.yml content, in either YAML list style
+// (["a", "b"] or "- a" lines). Without the setting, dbt uses "models".
+func modelPaths(projectYml string) []string {
+	unquote := func(s string) string {
+		if i := strings.Index(s, " #"); i >= 0 {
+			s = s[:i]
+		}
+		return strings.Trim(strings.TrimSpace(s), `"'`)
+	}
+	lines := strings.Split(strings.ReplaceAll(projectYml, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		rest, found := strings.CutPrefix(line, "model-paths:")
+		if !found {
+			continue
+		}
+		var paths []string
+		if rest = unquote(rest); strings.HasPrefix(rest, "[") {
+			for _, p := range strings.Split(strings.Trim(rest, "[]"), ",") {
+				if p = unquote(p); p != "" {
+					paths = append(paths, p)
+				}
+			}
+		} else {
+			for _, l := range lines[i+1:] {
+				l = strings.TrimSpace(l)
+				if l == "" || strings.HasPrefix(l, "#") {
+					continue
+				}
+				item, isItem := strings.CutPrefix(l, "-")
+				if !isItem {
 					break
+				}
+				if p := unquote(item); p != "" {
+					paths = append(paths, p)
 				}
 			}
 		}
+		if len(paths) > 0 {
+			return paths
+		}
+	}
+	return []string{"models"}
+}
+
+// findDbtFiles finds the .sql and .py model files under the project's model paths.
+func findDbtFiles(projectDir string) ([]dbtFile, error) {
+	var paths []string
+	if data, err := os.ReadFile(filepath.Join(projectDir, "dbt_project.yml")); err == nil {
+		paths = modelPaths(string(data))
+	} else {
+		paths = []string{"models"}
 	}
 
 	var files []dbtFile
-	for _, modelPath := range modelPaths {
+	for _, modelPath := range paths {
 		fullPath := filepath.Join(projectDir, modelPath)
 		if err := filepath.Walk(fullPath, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
@@ -285,10 +318,11 @@ func findDbtFiles(projectDir string) ([]dbtFile, error) {
 			} else if strings.HasSuffix(modelName, ".py") {
 				modelName = strings.TrimSuffix(modelName, ".py")
 			}
+			relPath = filepath.ToSlash(relPath)
 			files = append(files, dbtFile{
 				Path:      relPath,
 				Name:      info.Name(),
-				Directory: filepath.Dir(relPath),
+				Directory: pathpkg.Dir(relPath),
 				Model:     modelName,
 				Modified:  info.ModTime().Format("2006-01-02 15:04:05"),
 			})
@@ -535,6 +569,35 @@ func parseFlags(fs *flag.FlagSet, args []string) (code int, ok bool) {
 		return 2, false
 	}
 	return 0, true
+}
+
+// parseFlagsInterspersed is parseFlags plus up to max positional arguments, which may come before,
+// between or after the flags (Go's flag package alone stops at the first positional). Everything
+// after "--" is positional.
+func parseFlagsInterspersed(fs *flag.FlagSet, args []string, max int) (pos []string, code int, ok bool) {
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil, 0, false
+			}
+			return nil, 2, false
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			pos = append(pos, rest...)
+			break
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
+	}
+	if len(pos) > max {
+		fmt.Fprintf(os.Stderr, "%s: unexpected argument %q\n", fs.Name(), pos[max])
+		return nil, 2, false
+	}
+	return pos, 0, true
 }
 
 // showTip prints an explanatory tip unless tips are switched off.

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,21 @@ func TestParseFlagsInterspersed(t *testing.T) {
 		if ok != tt.ok || (ok && (!reflect.DeepEqual(pos, tt.wantPos) || *x != tt.wantX)) {
 			t.Errorf("parseFlagsInterspersed(%q) = %q, x=%v, ok=%v", tt.args, pos, *x, ok)
 		}
+	}
+}
+
+func TestFlagsForHidesFlagsWithoutUsage(t *testing.T) {
+	fs, _ := flagsFor("x")
+	fs.Bool("shown", false, "a flag")
+	hidden := fs.Bool("hidden", false, "")
+	var out strings.Builder
+	fs.SetOutput(&out)
+	fs.Usage()
+	if !strings.Contains(out.String(), "--shown") || strings.Contains(out.String(), "--hidden") {
+		t.Errorf("usage = %q, want --shown listed and --hidden left out", out.String())
+	}
+	if err := fs.Parse([]string{"--hidden"}); err != nil || !*hidden {
+		t.Errorf("a hidden flag should still parse: %v", err)
 	}
 }
 

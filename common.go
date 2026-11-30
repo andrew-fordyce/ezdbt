@@ -148,7 +148,12 @@ func dbtMajorVersion() int {
 // requireDbtV2 stops a v2-only command (format, lint) before it runs if dbt is v1. If the version
 // can't be told (e.g. the dbt platform CLI), it warns and carries on, leaving dbt to decide.
 func requireDbtV2(command string) {
-	switch major := dbtMajorVersion(); {
+	requireV2(dbtMajorVersion(), command)
+}
+
+// requireV2 is requireDbtV2 for a major version already read with dbtMajorVersion.
+func requireV2(major int, command string) {
+	switch {
 	case major >= 2:
 	case major == 1:
 		fail(fmt.Sprintf("Error: dbt %s needs dbt v2, and this is dbt v1. Aborting.", command),
@@ -619,6 +624,9 @@ func flagsFor(name string, usageArgs ...string) (*flag.FlagSet, *options) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "usage: %s [options]\n\noptions:\n", fs.Name())
 		fs.VisitAll(func(f *flag.Flag) {
+			if f.Usage == "" {
+				return // hidden, e.g. a dbt v2 flag on dbt v1
+			}
 			flagText := "--" + f.Name
 			if len(f.Name) == 1 {
 				flagText = "-" + f.Name

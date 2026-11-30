@@ -26,6 +26,8 @@ ezdbt lint      [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [-
 ezdbt clone     [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--state DIR]
                 [--full-refresh] [--threads N] [--target X] [--exclude X]
 ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt State enabled
+ezdbt show      [model | test | analysis | text-filter] [--limit N] [--target X]
+ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
 ```
 
 - `run` - run the chosen models
@@ -44,6 +46,7 @@ ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt 
 - `lint` - lint the chosen models' SQL against your `.sqlfluff` rules, then offer to apply the auto-fixes (`dbt lint`, dbt v2)
 - `clone` - clone the chosen models from another environment (usually prod) into your target (`dbt clone`)
 - `state-explain` - pick a node for the full `--verbose` breakdown of why dbt State ran, skipped or cloned it (`dbt state explain`, dbt v2)
+- `show` - preview the first rows of a chosen model, analysis, or test that failed in the last run (`dbt show`); on dbt v2, `--info` queries the dbt Information Schema instead
 
 Every command also takes `--no-tip` and `--help`.
 
@@ -60,7 +63,7 @@ Put the binary somewhere on your PATH, then run it from anywhere inside a dbt pr
 ## Choosing what to act on
 
 The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`, `clone`) share one picker; `ls`,
-`seed`, `run-operation`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
+`seed`, `run-operation`, `snapshot`, `freshness`, `debug` and `show` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
 |-----------------|--------|
@@ -366,6 +369,42 @@ for the whole project. `a` picks the whole project, which also shows dbt's run c
 With more than one saved run in `logs/state`, it first asks which to explain (Enter for the most
 recent, dbt's own default); `--log-file` skips that and goes straight to the one you name.
 
+### show
+
+```bash
+ezdbt show                        # pick a model, analysis or failed test to preview
+ezdbt show stg_orders --limit 20  # that model's first 20 rows (after confirming)
+ezdbt show orders                 # pick from those whose name or path contains "orders"
+ezdbt show --info                 # pick a dbt Information Schema view to query (dbt v2)
+ezdbt show --info models          # query that view straight away
+```
+
+Runs `dbt show`, which runs one node's SQL in your target and prints the first rows: 5, or
+`--limit N`. The picker lists, in this order:
+
+- **Failed tests** - data tests that failed or warned in the last dbt command (from
+  `target/run_results.json`; that command and how long ago it ran are shown under the table).
+  Previewing a test shows the rows that made it fail.
+- **SQL models** - Python models are left out, since `dbt show` only runs SQL. Naming one stops
+  with the `--inline` command that reads the table it last built instead.
+- **Analyses** - `.sql` files under `analysis-paths`. dbt has no default for that setting, so
+  without it there are none.
+
+`dbt show` previews one node at a time, so pick a single ID. For a model, the confirm prompt adds
+`t`: `y` runs the model's SQL from scratch (its upstream models must already be built in your
+target), while `t` reads the table it last built, with
+`--inline "select * from {{ ref('model') }}"`.
+
+Every `dbt show` gets `--no-write-json`, so a preview doesn't overwrite `run_results.json`: the
+failed tests stay listed for the next preview, and `ezdbt retry` still sees the last real run.
+
+`--info` (dbt v2) queries the [dbt Information Schema](https://docs.getdbt.com/reference/info-schema)
+instead: your project's models, sources, tests, macros, lineage and so on as tables, read from
+dbt's metadata rather than the warehouse, so it runs without asking. The `dbt_rt` views (run
+results, invocations, freshness, ...) and `column_lineage` are only filled in by runs with
+`--generate-info-schema`. On dbt v1, `--info` is left out of `--help` and the tip, and stops
+with an error if used. Telling the two apart costs a `dbt --version` on every `ezdbt show`.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -442,6 +481,11 @@ Notes on individual commands:
   finds the state folder itself (`cloneState`) instead of using run's target / baseline prompt
 - `state_explain.go` - parses `dbt state explain`'s one-line-per-node summary (`parseStateExplain`),
   then reruns `--verbose -s "names"` for the picked ones; `logs/state/*.jsonl` runs via `--log-file`
+- `show.go` - one pick from failed tests (retry's `readRunResults`), SQL models and analyses
+  (`findAnalyses`); `t` swaps `--select` for an `--inline` `ref()` query (`builtSQL`); `--info` picks
+  from a fixed list of Information Schema views (`infoViews`). It reads `dbtMajorVersion` before
+  defining its flags so `--info` can be hidden on v1: `flagsFor` leaves flags with no usage text
+  out of `--help`
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -481,7 +525,9 @@ A fake `dbt` can also write `target/run_results.json`, `target/sources.json` or
 `freshness`, it also has to answer `dbt --version`: print `dbt 2.0.1` to test the v2 path (and
 for `format` and `lint`, which otherwise warn that they can't tell the version). `state-explain`
 needs the same, plus `dbt state explain` lines on stdout to parse (`SKIP_EXECUTION node - reason`),
-and `logs/state/*.jsonl` files to test the multiple-runs picker.
+and `logs/state/*.jsonl` files to test the multiple-runs picker. `show` asks `dbt --version` too:
+print `  - installed: 1.9.0` (v1's format) to check `--info` is hidden. A `target/run_results.json`
+with failed tests fills the top of its picker.
 
 ## notes for me
 
@@ -489,12 +535,16 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`).
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
   to pick, so not wrapped yet. Could show a macro's description from its `macros:` YAML in the picker.
-- show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.
+- show follow-ups: `--info` passes bare view names, which the docs show for the `dbt` views
+  (`models`, `column_lineage`) but not for the `dbt_rt` ones (`run_results`, ...), so try one on a
+  real v2 run. `--no-write-json` on v2's `dbt show` is from the global-config docs, not seen yet.
+  `--output json` (scripting) and free-form `--inline` SQL (nothing to pick) aren't wrapped.
+  `--defer --state` would let a preview read prod's tables for parents not built in dev.
 - lint follow-up: a results summary (rule counts per file) needs a sample of `dbt lint --format json`
   output first.
 - state-explain follow-up: the `UNKNOWN` decision and "cloned" decision token names haven't been

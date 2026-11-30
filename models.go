@@ -79,6 +79,7 @@ type pickItem struct {
 	name     string // what an exact positional argument is compared with
 	selector string // what goes into --select
 	search   string // what a text filter is matched against
+	kind     string // the resource type, where one list mixes several (show)
 	cells    []cell
 }
 

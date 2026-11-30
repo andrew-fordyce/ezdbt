@@ -368,3 +368,24 @@ State mode next steps:
 
 Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
 `dbtf` alias, and Sync-DbtVersion.ps1.
+
+## v2 gaps found against docs.getdbt.com (to do)
+
+Checked the current command list against
+[docs.getdbt.com/category/list-of-commands?version=2](https://docs.getdbt.com/category/list-of-commands?version=2).
+Everything else there is already Done or in the lists above; these are the ones that aren't:
+
+- **freshness is on the old v1 command.** `freshness.go` runs `dbt source freshness` and reads
+  `target/sources.json`, which only covers sources. v2's `dbt freshness` also checks models that
+  have `warn_after` / `error_after` set, takes `--resource-type` / `--exclude-resource-type`, and
+  writes `target/freshness.json` (with a `resource_type` per result); `sources.json` is kept for
+  backward compatibility only and isn't written when a run is models-only. On v2, switch to
+  `dbt freshness`, let the picker include models with freshness configured, and read
+  `freshness.json`; keep `dbt source freshness` / `sources.json` on v1.
+- **state explain (v2 only, needs dbt State on)** - not covered at all yet. Shows why dbt State
+  ran, skipped or cloned each node in the last run. Fits a picker: choose a run from
+  `logs/state/*.jsonl` (`--log-file`), choose a node (`-s`), offer `--verbose` for the full
+  reasoning. Pairs with the existing `--state` work; only worth it for dbt State users.
+- **rpc, version** - rpc is the old dbt-rpc server and version is a `--version` flag, not a
+  command with anything to pick: skip both, same as the rest of the skip list.
+- `wizard` has dropped off the v2 docs page; drop it from the skip list above next time it's edited.

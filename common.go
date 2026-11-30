@@ -125,6 +125,26 @@ func displayCommand(args []string) string {
 	return "dbt " + strings.Join(parts, " ")
 }
 
+var dbtVersionLine = regexp.MustCompile(`(?m)^\s*(?:dbt(?:-fusion)?\s+|(?:-\s*)?installed(?: version)?:\s*)v?(\d+)\.`)
+
+// parseDbtMajor reads the major version from `dbt --version` output: "dbt 2.0.1" (v2),
+// "dbt-fusion 2.0.0-beta.40" (Fusion previews) or "  - installed: 1.7.6" (v1). 0 means unknown,
+// e.g. the dbt platform CLI, which reports its own version rather than dbt's.
+func parseDbtMajor(out string) int {
+	m := dbtVersionLine.FindStringSubmatch(out)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+// dbtMajorVersion runs `dbt --version` and returns dbt's major version, or 0 if it can't tell.
+func dbtMajorVersion() int {
+	out, _ := dbtCode("--version")
+	return parseDbtMajor(out)
+}
+
 // preflight checks dbt is installed and returns true if everything is OK.
 func preflight() bool {
 	if _, err := exec.LookPath("dbt"); err != nil {

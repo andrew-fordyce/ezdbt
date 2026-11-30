@@ -80,16 +80,7 @@ func parseLsOutput(out string) (nodes []lsNode, other []string) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if i := strings.Index(line, "{"); i >= 0 {
-			text := line[i:]
-			var event struct {
-				Data struct {
-					Msg string `json:"msg"`
-				} `json:"data"`
-			}
-			if json.Unmarshal([]byte(text), &event) == nil && strings.HasPrefix(event.Data.Msg, "{") {
-				text = event.Data.Msg
-			}
+		if text, ok := lsJSON(line); ok {
 			var n lsNode
 			if json.Unmarshal([]byte(text), &n) == nil && n.Type != "" && n.Name != "" {
 				nodes = append(nodes, n)
@@ -99,6 +90,25 @@ func parseLsOutput(out string) (nodes []lsNode, other []string) {
 		other = append(other, line)
 	}
 	return nodes, other
+}
+
+// lsJSON is the JSON object on one line of dbt ls --output json, without any log timestamp before
+// it, and unwrapped from its log event when DBT_LOG_FORMAT=json.
+func lsJSON(line string) (string, bool) {
+	i := strings.Index(line, "{")
+	if i < 0 {
+		return "", false
+	}
+	text := line[i:]
+	var event struct {
+		Data struct {
+			Msg string `json:"msg"`
+		} `json:"data"`
+	}
+	if json.Unmarshal([]byte(text), &event) == nil && strings.HasPrefix(event.Data.Msg, "{") {
+		text = event.Data.Msg
+	}
+	return text, true
 }
 
 // lsTypeOrder sorts the listing: what's built first, then what checks it, then what feeds or uses it.

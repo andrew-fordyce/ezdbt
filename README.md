@@ -14,7 +14,7 @@ ezdbt test      [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] 
 ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt seed      [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
-ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
+ezdbt freshness [source | model | text-filter] [--tables] [--type source|model] [--target X] [--exclude X]
 ezdbt retry
 ezdbt docs      [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile]
                 [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
@@ -29,7 +29,7 @@ ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 - `seed` - load the chosen seeds (CSV files) into the warehouse as tables
 - `snapshot` - take the chosen snapshots
-- `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
+- `freshness` - check how fresh the chosen sources' (and on dbt v2, models') data is, then summarise what needs attention
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
 - `docs` - generate the docs site with catalog queries for just the chosen models, then serve it
 - `debug` - choose a profile target, see its settings and any unset env vars, then check it (`dbt debug`)
@@ -200,14 +200,28 @@ doesn't rebuild the models that read from it.
 ### freshness
 
 ```bash
-ezdbt freshness                  # pick from every source
+ezdbt freshness                  # pick from every source, plus models with freshness on dbt v2
 ezdbt freshness --tables claim   # pick single source tables instead of whole sources
+ezdbt freshness --type model     # only models (dbt v2)
 ```
 
-Runs `dbt source freshness`, which every dbt version has. Sources come from the `sources:` YAML
-under `model-paths`, and the picker shows each one's freshness config: `warn/error set`,
-`loaded_at_field only` (nothing to be stale against) or `not configured`. Afterwards it reads
-`target/sources.json` and lists every table that warned or errored, with how long since it loaded.
+It runs `dbt --version` first. On dbt v2 it runs `dbt freshness`, which checks sources and
+models. On v1, or if the version can't be told (e.g. the dbt platform CLI), it runs
+`dbt source freshness`, which checks sources only.
+
+The picker is one table with a Type column; `--type source` or `--type model` narrows it.
+
+- **Sources** come from the `sources:` YAML under `model-paths`. Each shows its freshness config:
+  `warn/error set`, `loaded_at_field only` (nothing to be stale against) or `not configured`. A
+  `warn_after` / `error_after` without a `loaded_at_field` counts as set: dbt then uses the
+  warehouse's last-modified time.
+- **Models** (v2 only) come from `dbt ls --resource-type model --output json`, so freshness set in
+  model YAML, `dbt_project.yml` (`+freshness`) or `config()` is all found. Only models with a
+  `warn_after` or `error_after` are listed, with their thresholds, e.g. `warn 24h, error 2d`.
+  `build_after` alone doesn't count; it's for dbt State scheduling.
+
+Afterwards it reads `target/freshness.json` (v2) or `target/sources.json` (v1) and lists
+everything that warned or errored, with how long since it loaded.
 
 ### retry
 
@@ -289,7 +303,7 @@ Everything is one Go package (standard library only), so files share each other'
 
 - `main.go` - the command list; picks the command from the first argument
 - `common.go` - shared plumbing: colours and `say`, running dbt (`runDbt` streams output, `dbtCode`
-  captures it), project and profiles.yml detection, reading `dbt_project.yml` settings
+  captures it, `dbtMajorVersion` reads `dbt --version`), project and profiles.yml detection, reading `dbt_project.yml` settings
   (`projectPaths`), model file discovery, dbt artifact helpers (`targetDir`, `age`), the `table`
   renderer, `prompt`, the ID-selection grammar (`resolveSelection`), and flag parsing
   (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
@@ -314,7 +328,9 @@ Notes on individual commands:
 - `ls.go` - parses `dbt ls --output json` line by line and text-filters every resource type itself
 - `seed.go` - finds `.csv` files in `seed-paths` itself and counts their rows with `encoding/csv`
 - `snapshot.go` - finds snapshots in `snapshot-paths` itself: `.sql` blocks and YAML with `relation:`
-- `freshness.go` - reads `sources:` YAML by hand; summarises `target/sources.json` afterwards
+- `freshness.go` - `dbt --version` (`dbtMajorVersion`) picks `dbt freshness` (v2) or `dbt source freshness`
+  (v1); reads `sources:` YAML by hand, and models' freshness from `dbt ls --output json` (v2);
+  summarises `target/freshness.json` or `target/sources.json` afterwards
 - `retry.go` - no picker; reads `run_results.json` before and after `dbt retry`
 - `docs.go` - 'a' leaves `--select` off; serves until Ctrl+C, which it catches to exit cleanly
 - `debug.go` - target picker; reads the project's profile from profiles.yml by hand and fills in `env_var()`
@@ -353,8 +369,9 @@ cd path\to\dbt\project
 "1", "y" | ezdbt run --no-tip
 ```
 
-A fake `dbt` can also write `target/run_results.json` or `target/sources.json` to test what
-`retry` and `freshness` do with dbt's results.
+A fake `dbt` can also write `target/run_results.json`, `target/sources.json` or
+`target/freshness.json` to test what `retry` and `freshness` do with dbt's results. For
+`freshness`, it also has to answer `dbt --version`: print `dbt 2.0.1` to test the v2 path.
 
 ## notes for me
 
@@ -362,7 +379,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, snapshot, freshness, retry, docs, debug, format.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format.
 
 Still worth doing (picker):
 - run-operation - list the macros in macros/ (`{% macro name(args) %}`), pick one, prompt for each
@@ -393,13 +410,11 @@ Checked the current command list against
 [docs.getdbt.com/category/list-of-commands?version=2](https://docs.getdbt.com/category/list-of-commands?version=2).
 Everything else there is already Done or in the lists above; these are the ones that aren't:
 
-- **freshness is on the old v1 command.** `freshness.go` runs `dbt source freshness` and reads
-  `target/sources.json`, which only covers sources. v2's `dbt freshness` also checks models that
-  have `warn_after` / `error_after` set, takes `--resource-type` / `--exclude-resource-type`, and
-  writes `target/freshness.json` (with a `resource_type` per result); `sources.json` is kept for
-  backward compatibility only and isn't written when a run is models-only. On v2, switch to
-  `dbt freshness`, let the picker include models with freshness configured, and read
-  `freshness.json`; keep `dbt source freshness` / `sources.json` on v1.
+- **freshness on v2** - done: `dbt freshness` with models in the picker and `freshness.json`
+  afterwards, falling back to `dbt source freshness` on v1. Still open: `--exclude-resource-type`
+  isn't offered (`--type` covers it), and the v2 `freshness.json` statuses other than
+  pass/warn/error haven't been seen from a real run yet, so check the summary against one.
+  Possibly use `dbtMajorVersion` in `format` too, to say "needs v2" before running instead of after.
 - **state explain (v2 only, needs dbt State on)** - not covered at all yet. Shows why dbt State
   ran, skipped or cloned each node in the last run. Fits a picker: choose a run from
   `logs/state/*.jsonl` (`--log-file`), choose a node (`-s`), offer `--verbose` for the full

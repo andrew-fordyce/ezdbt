@@ -1,11 +1,14 @@
-// freshness.go - `ezdbt freshness`: choose dbt sources and check how fresh their data is. dbt looks
-// up the newest loaded_at_field value in each table and compares its age with the source's
-// warn_after / error_after thresholds. Runs `dbt source freshness`, which every dbt version has.
+// freshness.go - `ezdbt freshness`: choose dbt sources (and, on dbt v2, models) and check how fresh
+// their data is. dbt finds the newest data in each one (its loaded_at_field / loaded_at_query, or
+// the warehouse's last-modified time) and compares its age with the warn_after / error_after
+// thresholds. On dbt v2 this runs `dbt freshness`; on v1 (or if the version can't be told) it runs
+// `dbt source freshness`, which checks sources only.
 //
-//	ezdbt freshness                 pick from every source
+//	ezdbt freshness                 pick from every source, plus models with freshness on dbt v2
 //	ezdbt freshness cdp_prod__star  check that source straight away
-//	ezdbt freshness star            pick from sources whose name or file contains "star"
-//	ezdbt freshness --tables claim  pick single tables whose name contains "claim"
+//	ezdbt freshness star            pick from sources and models whose name or file contains "star"
+//	ezdbt freshness --tables claim  pick single source tables whose name contains "claim"
+//	ezdbt freshness --type model    pick from models only (dbt v2)
 //
 // Also: --target X (a different profiles.yml target), --exclude X (a dbt selector to leave out).
 package main
@@ -21,16 +24,22 @@ import (
 	"time"
 )
 
-// freshnessRequest is one `dbt source freshness`: what was chosen and the options that go with it.
+// freshnessRequest is one `dbt freshness` (v2) or `dbt source freshness` (v1): what was chosen and
+// the options that go with it.
 type freshnessRequest struct {
-	selectors []string // source:name, or source:name.table with --tables
+	selectors []string // source:name, source:name.table with --tables, or a model name (v2)
 	exclude   string
 	target    string
+	v2        bool
 }
 
-// args is the dbt source freshness command line.
+// args is the dbt freshness command line.
 func (r freshnessRequest) args() []string {
-	args := []string{"source", "freshness", "--select", strings.Join(r.selectors, " ")}
+	args := []string{"source", "freshness"}
+	if r.v2 {
+		args = []string{"freshness"}
+	}
+	args = append(args, "--select", strings.Join(r.selectors, " "))
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -40,9 +49,12 @@ func (r freshnessRequest) args() []string {
 	return args
 }
 
-// listArgs is the 'l' preview: dbt ls for the same selection, listing the source tables to check.
+// listArgs is the 'l' preview: dbt ls for the same selection, listing what would be checked.
 func (r freshnessRequest) listArgs() []string {
 	args := []string{"ls", "--select", strings.Join(r.selectors, " "), "--resource-type", "source"}
+	if r.v2 {
+		args = append(args, "--resource-type", "model")
+	}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -50,6 +62,14 @@ func (r freshnessRequest) listArgs() []string {
 		args = append(args, "--target", r.target)
 	}
 	return args
+}
+
+// resultsFile is where dbt writes this command's results in the target folder.
+func (r freshnessRequest) resultsFile() string {
+	if r.v2 {
+		return "freshness.json"
+	}
+	return "sources.json"
 }
 
 // freshnessConfig is what a source or table's YAML says about freshness.
@@ -81,16 +101,17 @@ func (s sourceDef) tableFreshness(t sourceTable) freshnessConfig {
 	}
 }
 
-// describe summarises freshness config for a set of tables, e.g. "warn/error set" or "loaded_at_field only".
+// describeFreshness summarises freshness config for a set of tables, e.g. "warn/error set" or
+// "loaded_at_field only". A threshold is enough: without a loaded_at_field, dbt uses the
+// warehouse's last-modified time where the adapter supports it.
 func describeFreshness(configs []freshnessConfig) string {
 	withThreshold, withLoadedAt := 0, 0
 	for _, c := range configs {
-		if c.off {
-			continue
-		}
-		if c.threshold && c.loadedAt {
+		switch {
+		case c.off:
+		case c.threshold:
 			withThreshold++
-		} else if c.loadedAt {
+		case c.loadedAt:
 			withLoadedAt++
 		}
 	}
@@ -161,7 +182,7 @@ func yamlSources(content, path string) []sourceDef {
 			cfg = &tbl.freshnessConfig
 		}
 		switch {
-		case strings.HasPrefix(trimmed, "loaded_at_field:"):
+		case strings.HasPrefix(trimmed, "loaded_at_field:"), strings.HasPrefix(trimmed, "loaded_at_query:"):
 			cfg.loadedAt = true
 		case strings.HasPrefix(trimmed, "warn_after:"), strings.HasPrefix(trimmed, "error_after:"):
 			cfg.threshold = true
@@ -206,16 +227,87 @@ func findSources(projectDir string) ([]sourceDef, error) {
 	return defs, nil
 }
 
-// freshnessResult is one table's outcome in dbt's sources.json.
-type freshnessResult struct {
-	UniqueID string  `json:"unique_id"`
-	Status   string  `json:"status"`
-	AgeSecs  float64 `json:"max_loaded_at_time_ago_in_s"`
-	Error    string  `json:"error"`
+// freshnessRule is a warn_after or error_after: {count: 12, period: hour}. dbt fills in unset ones
+// with a null count and period.
+type freshnessRule struct {
+	Count  *float64 `json:"count"`
+	Period string   `json:"period"`
 }
 
-// readFreshnessResults reads sources.json, returning nothing if it's missing or older than since
-// (so a previous run's results are never shown as this one's).
+func (r *freshnessRule) set() bool {
+	return r != nil && r.Count != nil && *r.Count > 0 && r.Period != ""
+}
+
+// short renders the rule as "12h", "30m" or "2d".
+func (r *freshnessRule) short() string {
+	return strconv.FormatFloat(*r.Count, 'f', -1, 64) + strings.ToLower(r.Period[:1])
+}
+
+// freshnessModel is a model with warn_after or error_after configured, as dbt ls reported it.
+type freshnessModel struct {
+	name, path, rules string // rules is e.g. "warn 24h, error 48h"
+}
+
+// parseFreshnessModels picks the models with a freshness threshold out of
+// `dbt ls --resource-type model --output json`. build_after (dbt State scheduling) isn't a
+// threshold, so models with only that are left out. listed counts every model dbt listed and
+// configs how many of those came with their config; other is everything that wasn't a model, to
+// show if dbt failed.
+func parseFreshnessModels(out string) (models []freshnessModel, listed, configs int, other []string) {
+	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var n struct {
+			Type   string `json:"resource_type"`
+			Name   string `json:"name"`
+			Path   string `json:"original_file_path"`
+			Config *struct {
+				Freshness *struct {
+					Warn  *freshnessRule `json:"warn_after"`
+					Error *freshnessRule `json:"error_after"`
+				} `json:"freshness"`
+			} `json:"config"`
+		}
+		text, ok := lsJSON(line)
+		if !ok || json.Unmarshal([]byte(text), &n) != nil || n.Type != "model" || n.Name == "" {
+			other = append(other, line)
+			continue
+		}
+		listed++
+		if n.Config == nil {
+			continue
+		}
+		configs++
+		if f := n.Config.Freshness; f != nil && (f.Warn.set() || f.Error.set()) {
+			var rules []string
+			if f.Warn.set() {
+				rules = append(rules, "warn "+f.Warn.short())
+			}
+			if f.Error.set() {
+				rules = append(rules, "error "+f.Error.short())
+			}
+			models = append(models, freshnessModel{n.Name, n.Path, strings.Join(rules, ", ")})
+		}
+	}
+	sort.Slice(models, func(i, j int) bool { return strings.ToLower(models[i].name) < strings.ToLower(models[j].name) })
+	return models, listed, configs, other
+}
+
+// freshnessResult is one source table's or model's outcome in dbt's freshness.json (v2) or
+// sources.json (v1, sources only).
+type freshnessResult struct {
+	UniqueID     string  `json:"unique_id"`
+	ResourceType string  `json:"resource_type"`
+	Status       string  `json:"status"`
+	AgeSecs      float64 `json:"max_loaded_at_time_ago_in_s"`
+	Error        string  `json:"error"`
+	Message      string  `json:"message"`
+}
+
+// readFreshnessResults reads freshness.json or sources.json, returning nothing if it's missing or
+// older than since (so a previous run's results are never shown as this one's). Statuses are
+// lower-cased ("Pass" in freshness.json, "pass" in sources.json) and resource types filled in.
 func readFreshnessResults(path string, since time.Time) []freshnessResult {
 	info, err := os.Stat(path)
 	if err != nil || info.ModTime().Before(since) {
@@ -231,33 +323,51 @@ func readFreshnessResults(path string, since time.Time) []freshnessResult {
 	if json.Unmarshal(data, &doc) != nil {
 		return nil
 	}
+	for i, r := range doc.Results {
+		doc.Results[i].Status = strings.ToLower(r.Status)
+		if r.ResourceType == "" {
+			doc.Results[i].ResourceType, _, _ = strings.Cut(r.UniqueID, ".")
+		}
+	}
 	return doc.Results
 }
 
-// sourceTableName turns "source.project.src.table" into "src.table".
-func sourceTableName(uniqueID string) string {
-	parts := strings.Split(uniqueID, ".")
-	if len(parts) >= 4 {
+// resultName turns "source.project.src.table" into "src.table" and "model.project.name" into "name".
+func resultName(uniqueID string) string {
+	if parts := strings.Split(uniqueID, "."); len(parts) >= 3 {
 		return strings.Join(parts[2:], ".")
 	}
 	return uniqueID
 }
 
-// runFreshness is `ezdbt freshness [source | text-filter] [options]`. Returns the exit code.
+// runFreshness is `ezdbt freshness [source | model | text-filter] [options]`. Returns the exit code.
 func runFreshness(args []string) int {
-	fs, o := flagsFor("freshness", "[source | text-filter]")
+	fs, o := flagsFor("freshness", "[source | model | text-filter]")
 	var req freshnessRequest
 	tables := fs.Bool("tables", false, "pick single source tables instead of whole sources")
+	typeList := fs.String("type", "", "only list sources or models (source, model); models need dbt v2")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to use instead of the default")
 	fs.StringVar(&req.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
 		return code
 	}
+	wantSources, wantModels := *typeList == "", *typeList == ""
+	for _, t := range resourceTypes(*typeList) {
+		switch t {
+		case "source":
+			wantSources = true
+		case "model":
+			wantModels = true
+		default:
+			fail(fmt.Sprintf("Error: --type %s isn't checked for freshness. Aborting.", t),
+				"Use --type source, --type model, or leave it off for both.")
+		}
+	}
 	preflight()
-	showTip(*o, "Freshness asks the warehouse for the newest loaded_at_field value in each source table and\n"+
-		"compares its age with warn_after / error_after. A table without those thresholds has nothing to be\n"+
-		"stale against. Nothing is built; the results are saved to target/sources.json.")
+	showTip(*o, "Freshness finds the newest data in each source table (and, on dbt v2, each model with freshness\n"+
+		"configured) and compares its age with warn_after / error_after. dbt uses loaded_at_field or\n"+
+		"loaded_at_query if set, otherwise the warehouse's last-modified time. Nothing is built.")
 
 	projectDir, projectSource, err := dbtProjectDir()
 	if err != nil {
@@ -269,43 +379,113 @@ func runFreshness(args []string) int {
 	cwd, _ := os.Getwd()
 	inProjectRoot := samePath(cwd, projectDir)
 
-	sources, err := findSources(projectDir)
-	if err != nil {
-		fail("Error: could not read dbt sources. Aborting.", err.Error())
+	switch major := dbtMajorVersion(); {
+	case major >= 2:
+		req.v2 = true
+		say("DarkGray", fmt.Sprintf("dbt v%d: using dbt freshness, which checks sources and models.", major))
+	case major == 1:
+		say("DarkGray", "dbt v1: using dbt source freshness, which checks sources only.")
+	default:
+		say("DarkGray", "Couldn't tell the dbt version from dbt --version, so using dbt source freshness (sources only).")
 	}
-	if len(sources) == 0 {
+	if !req.v2 {
+		if !wantSources {
+			fail("Error: checking models' freshness needs dbt v2 (dbt freshness). Aborting.",
+				"dbt v1's dbt source freshness only checks sources. Check your version with: dbt --version")
+		}
+		wantModels = false
+	}
+
+	var items []pickItem
+	typeCell := func(t string) cell { return cell{text: t, color: lsTypeColor[t]} }
+
+	// one row per source, or with --tables one row per source table
+	if wantSources {
+		sources, err := findSources(projectDir)
+		if err != nil {
+			fail("Error: could not read dbt sources. Aborting.", err.Error())
+		}
+		for _, s := range sources {
+			configs := make([]freshnessConfig, len(s.tables))
+			for i, t := range s.tables {
+				configs[i] = s.tableFreshness(t)
+				if *tables {
+					full := s.name + "." + t.name
+					items = append(items, pickItem{
+						name:     full,
+						selector: "source:" + full,
+						search:   full + " " + s.path,
+						cells: []cell{typeCell("source"), {text: full},
+							{text: describeFreshness(configs[i : i+1]), color: "Cyan"}, {text: s.path, color: "DarkGray"}},
+					})
+				}
+			}
+			if !*tables {
+				items = append(items, pickItem{
+					name:     s.name,
+					selector: "source:" + s.name,
+					search:   s.name + " " + s.path,
+					cells: []cell{typeCell("source"), {text: s.name}, {text: strconv.Itoa(len(s.tables)), color: "DarkGray"},
+						{text: describeFreshness(configs), color: "Cyan"}, {text: s.path, color: "DarkGray"}},
+				})
+			}
+		}
+	}
+
+	// models come from dbt itself, since their freshness can be set in YAML, dbt_project.yml or config()
+	if wantModels {
+		lsArgs := []string{"ls", "--resource-type", "model", "--output", "json"}
+		if req.target != "" {
+			lsArgs = append(lsArgs, "--target", req.target)
+		}
+		say("DarkGray", "Finding models with freshness configured: "+displayCommand(lsArgs))
+		out, exit := dbtCode(lsArgs...)
+		models, listed, configs, other := parseFreshnessModels(out)
+		switch {
+		case exit != 0:
+			fmt.Println()
+			for _, line := range other {
+				fmt.Println(line)
+			}
+			say("Yellow", "dbt ls failed (see above), so no models are listed.")
+		case listed > 0 && configs == 0:
+			say("Yellow", "dbt ls didn't include the models' config, so models can't be listed.")
+		}
+		for _, m := range models {
+			cells := []cell{typeCell("model"), {text: m.name}}
+			if !*tables {
+				cells = append(cells, cell{})
+			}
+			items = append(items, pickItem{
+				name:     m.name,
+				selector: m.name,
+				search:   m.name + " " + m.path,
+				cells:    append(cells, cell{text: m.rules, color: "Cyan"}, cell{text: m.path, color: "DarkGray"}),
+			})
+		}
+	}
+
+	if len(items) == 0 {
+		switch {
+		case !wantSources:
+			fail("Error: no models have freshness configured. Aborting.",
+				"Give a model a freshness: block with warn_after or error_after in its config.")
+		case wantModels:
+			fail("Error: no sources or models with freshness found. Aborting.",
+				"Sources are declared under a top-level sources: key in a .yml file in your models folder.")
+		}
 		fail("Error: no sources found in the project's YAML. Aborting.",
 			"Sources are declared under a top-level sources: key in a .yml file in your models folder.")
 	}
 
-	// one row per source, or with --tables one row per source table
-	var items []pickItem
-	singular, plural, headers := "source", "sources", []string{"Source", "Tables", "Freshness", "File"}
-	if *tables {
-		singular, plural, headers = "source table", "source tables", []string{"Source table", "Freshness", "File"}
+	singular, plural, headers := "source", "sources", []string{"Type", "Name", "Tables", "Freshness", "File"}
+	if wantModels {
+		singular, plural = "source or model", "sources and models"
 	}
-	for _, s := range sources {
-		configs := make([]freshnessConfig, len(s.tables))
-		for i, t := range s.tables {
-			configs[i] = s.tableFreshness(t)
-			if *tables {
-				full := s.name + "." + t.name
-				items = append(items, pickItem{
-					name:     full,
-					selector: "source:" + full,
-					search:   full + " " + s.path,
-					cells:    []cell{{text: full}, {text: describeFreshness(configs[i : i+1]), color: "Cyan"}, {text: s.path, color: "DarkGray"}},
-				})
-			}
-		}
-		if !*tables {
-			items = append(items, pickItem{
-				name:     s.name,
-				selector: "source:" + s.name,
-				search:   s.name + " " + s.path,
-				cells: []cell{{text: s.name}, {text: strconv.Itoa(len(s.tables)), color: "DarkGray"},
-					{text: describeFreshness(configs), color: "Cyan"}, {text: s.path, color: "DarkGray"}},
-			})
+	if *tables {
+		singular, plural, headers = "source table", "source tables", []string{"Type", "Name", "Freshness", "File"}
+		if wantModels {
+			singular, plural = "source table or model", "source tables and models"
 		}
 	}
 
@@ -359,7 +539,7 @@ func runFreshness(args []string) int {
 	}
 	fmt.Println()
 
-	line, got := prompt("Input 'y' to check freshness, 'l' to list the source tables first (dbt ls), or 'q' to quit")
+	line, got := prompt("Input 'y' to check freshness, 'l' to list what will be checked first (dbt ls), or 'q' to quit")
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "", "y":
 		if !got {
@@ -382,7 +562,8 @@ func runFreshness(args []string) int {
 	succeeded := runDbt(req.args()...)
 
 	// summarise dbt's results: a count per status, then a row for everything that didn't pass
-	results := readFreshnessResults(filepath.Join(targetDir(projectDir), "sources.json"), started)
+	resultsPath := filepath.Join(targetDir(projectDir), req.resultsFile())
+	results := readFreshnessResults(resultsPath, started)
 	if len(results) > 0 {
 		rank := map[string]int{"runtime error": 0, "error": 1, "warn": 2, "pass": 3}
 		sort.SliceStable(results, func(i, j int) bool { return rank[results[i].Status] < rank[results[j].Status] })
@@ -397,31 +578,51 @@ func runFreshness(args []string) int {
 			if r.Status != "warn" {
 				color = "Red"
 			}
-			if r.Status == "runtime error" {
-				detail = truncate(strings.TrimSpace(r.Error), 80)
+			if r.Status != "warn" && r.Status != "error" {
+				msg := r.Error
+				if msg == "" {
+					msg = r.Message
+				}
+				detail = truncate(strings.TrimSpace(msg), 80)
 			}
-			rows = append(rows, []cell{{text: r.Status, color: color}, {text: sourceTableName(r.UniqueID)}, {text: detail, color: "DarkGray"}})
+			rows = append(rows, []cell{{text: r.Status, color: color}, typeCell(r.ResourceType),
+				{text: resultName(r.UniqueID)}, {text: detail, color: "DarkGray"}})
 		}
-		table("Needs attention", []string{"Status", "Source table", "Detail"}, rows, false)
+		table("Needs attention", []string{"Status", "Type", "Name", "Detail"}, rows, false)
 		fmt.Println()
 		var summary []string
 		for _, s := range []string{"pass", "warn", "error", "runtime error"} {
 			if counts[s] > 0 {
 				summary = append(summary, fmt.Sprintf("%d %s", counts[s], s))
+				delete(counts, s)
 			}
 		}
-		say("Gray", fmt.Sprintf("%d source tables checked: %s", len(results), strings.Join(summary, ", ")))
+		var others []string
+		for s := range counts {
+			others = append(others, s)
+		}
+		sort.Strings(others)
+		for _, s := range others {
+			summary = append(summary, fmt.Sprintf("%d %s", counts[s], s))
+		}
+		say("Gray", fmt.Sprintf("%d checked: %s", len(results), strings.Join(summary, ", ")))
 	}
 
 	fmt.Println()
 	if !succeeded {
-		say("Red", "Some source tables are past their error_after threshold, or couldn't be checked (see above).")
-		fmt.Println("Stale data usually means the load feeding that source hasn't run; check its loaded_at_field is right too.")
+		say("Red", "Some sources or models are past their error_after threshold, or couldn't be checked (see above).")
+		fmt.Println("Stale data usually means the load feeding it hasn't run (or, for a model, it hasn't been rebuilt).")
+		fmt.Println("Check its loaded_at_field / loaded_at_query is right too.")
 		return 1
 	}
 	if len(results) == 0 {
-		say("Yellow", "No freshness results found in target/sources.json. dbt only checks tables that have a")
-		say("Yellow", "loaded_at_field plus a warn_after or error_after on the source or table.")
+		say("Yellow", "No freshness results found in "+resultsPath+".")
+		if req.v2 {
+			say("Yellow", "dbt only checks sources and models with a warn_after or error_after set (on the source, table,")
+			say("Yellow", "model, or a folder in dbt_project.yml).")
+		} else {
+			say("Yellow", "dbt only checks source tables with a warn_after or error_after set on the table or its source.")
+		}
 		return 0
 	}
 	say("Green", "Freshness check complete.")

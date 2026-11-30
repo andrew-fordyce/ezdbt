@@ -7,7 +7,7 @@
 //	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 //	ezdbt seed    [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
-//	ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
+//	ezdbt freshness [source | model | text-filter] [--tables] [--type source|model] [--target X] [--exclude X]
 //	ezdbt retry
 //	ezdbt docs    [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog] [--no-compile] [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 //	ezdbt debug   [target | text-filter] [--connection]
@@ -41,7 +41,7 @@ var commands = []command{
 	{"ls", "list the project's models, tests, seeds and sources, filtered by text or lineage", runLs},
 	{"seed", "interactively choose dbt seeds (CSVs) and load them", runSeed},
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
-	{"freshness", "interactively choose dbt sources and check how fresh their data is", runFreshness},
+	{"freshness", "interactively choose dbt sources (and models, on dbt v2) and check how fresh their data is", runFreshness},
 	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},
 	{"docs", "interactively choose dbt models, generate their docs and serve them", runDocs},
 	{"debug", "interactively choose a profile target and check its setup and connection", runDebug},

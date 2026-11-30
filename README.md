@@ -7,10 +7,10 @@ on from a table, shows the exact dbt command, and asks before running it.
 ## Commands
 
 ```
-ezdbt run       [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-ezdbt build     [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-ezdbt compile   [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
-ezdbt test      [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
+ezdbt run       [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt build     [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+ezdbt compile   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+ezdbt test      [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
@@ -55,7 +55,7 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share o
 | `stg_orders` | An exact name skips the picker and selects that model |
 | `orders` | Any other text filters the picker to models whose name or path contains it |
 | `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
-| `--state` | Pick dbt's `state:` and `result:` selectors instead of models (`run`, `build`, `compile`, `test`; see below) |
+| `--state[=DIR]` | Pick dbt's `state:` and `result:` selectors instead of models, comparing with target, a saved baseline, or `DIR` (`run`, `build`, `compile`, `test`; see below) |
 | `-u` / `-u=N` | Also select upstream parents: all generations (`+model`) or N (`N+model`) |
 | `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
 | `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
@@ -98,8 +98,8 @@ ezdbt run state:modified -d --state      # run what changed, and everything down
 ezdbt build --state result -d            # pick from the result: selectors, plus everything downstream
 ```
 
-`--state` swaps the model picker for dbt's state selectors and adds `--state target` to the
-command, so dbt reads the artifacts in your target folder:
+`--state` swaps the model picker for dbt's state selectors and adds `--state <folder>` to the
+command, so dbt compares with the artifacts in that folder:
 
 - `state:modified`, `state:new`, `state:old` and `state:unmodified` compare the project with
   `manifest.json`.
@@ -110,6 +110,27 @@ command, so dbt reads the artifacts in your target folder:
 You can combine them, e.g. `state:modified result:error` (what changed, plus what errored). Picking
 `result:error result:skipped` with `-d` is close to `ezdbt retry`, but it can be combined with the
 other selectors and flags. `retry` reruns exactly the last command.
+
+#### Which folder: target, a baseline, or --state=DIR
+
+Plain `--state` asks first:
+
+```
+Input 'y' to compare with target, 's' to save target as the baseline and compare with that,
+'b' to compare with the baseline (saved 2h 5m ago), or 'q' to quit:
+```
+
+- `y` compares with `target/` itself (changes since the last dbt command; see below).
+- `s` copies `target/manifest.json` and `target/run_results.json` to `target/baseline/` (replacing
+  any earlier baseline) and compares with that. Do this before you start editing.
+- `b` compares with the saved baseline. Only offered once one exists.
+
+`target/baseline/` is a fixed point: dbt doesn't write to it, it's already gitignored with the
+rest of `target/`, and `dbt clean` removes it. Save again whenever you want a new starting point.
+
+`--state=DIR` skips the question and compares with `DIR` (relative to the project folder), e.g.
+`ezdbt run --state=target/baseline` or a copy kept anywhere else. Use `=`: `--state DIR` with a
+space reads `DIR` as a text filter.
 
 **The weakness of comparing with `target/`:** it's the same folder dbt writes its artifacts to,
 so the baseline isn't fixed. It's whatever the last dbt command wrote:
@@ -124,14 +145,14 @@ so the baseline isn't fixed. It's whatever the last dbt command wrote:
 - Running the same `--state` selection twice picks nothing the second time, because the first run
   moved the baseline.
 - The `l` preview isn't offered, because `dbt ls` would replace the manifest before the real
-  command ran.
+  command ran. (It is offered with a baseline or `--state=DIR`.)
 - dbt warns that the state and target folders are the same. That's expected here.
 
-dbt intends `--state` to point at a separate, fixed copy of the artifacts, usually production's,
-so that `state:modified` means "different from prod".
+A saved baseline avoids all of these. dbt intends `--state` to point at a separate, fixed copy of
+the artifacts, usually production's, so that `state:modified` means "different from prod".
 
-**Coming later:** a remote state. `--state` will be able to point at artifacts pulled down from
-elsewhere (e.g. a prod `manifest.json` kept in a repo), giving a baseline that doesn't move.
+**Coming later:** a remote state. `--state=DIR` already works with artifacts pulled down from
+elsewhere (e.g. a prod `manifest.json` kept in a repo); fetching them could be automated later.
 
 ### ls
 
@@ -256,7 +277,7 @@ Everything is one Go package (standard library only), so files share each other'
   (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
 - `models.go` - what the model commands share: the model / directory pick list (`listModels`),
   exact-name and text-filter matching, the `-u` / `-d` lineage flag (`depth`, `withLineage`), and
-  `--state`'s pick list and folder (`stateList`, `stateDir`)
+  `--state`'s pick list, folder prompt and baseline (`stateList`, `chooseState`, `saveBaseline`)
 - `<command>.go` - one file per command, holding its whole workflow
 - `term_windows.go` / `term_notwindows.go` - turn on ANSI colour (chosen per OS at build time)
 
@@ -340,7 +361,8 @@ Light or no wrapper:
 - dbt platform CLI (cancel, environment, invocation, login, reattach), system, wizard: skip.
 
 State mode next steps:
-- --state DIR, for a state pulled down from a repo (e.g. a prod manifest) instead of target/.
+- Done: target/baseline (saved from the prompt) and --state=DIR.
+- Maybe: fetching a prod manifest (e.g. from dbt Cloud) into a folder for --state=DIR.
 
 Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
 `dbtf` alias, and Sync-DbtVersion.ps1.

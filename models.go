@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ---------- lineage (-u / -d) ----------
@@ -199,25 +200,152 @@ func stateList(results bool) modelList {
 	return modelList{items, "state selector", "state selectors", []string{"Selector", "Selects"}}
 }
 
-// stateDir is the folder for --state: the project's target folder, whose manifest.json and
-// run_results.json are what the last dbt command wrote. It's relative to the project when inside
-// it, since dbt runs from there. results reports whether run_results.json is there too, which the
-// result: selectors need.
-//
-// target/ is a moving baseline: nearly every dbt command rewrites manifest.json, so state:modified
-// means "since the last dbt command", and result: means "in the last command that ran nodes". A fixed
-// remote state (e.g. a prod manifest pulled from a repo) is planned; see the --state section of README.md.
-func stateDir(projectDir string) (dir string, results bool, err error) {
-	dir = filepath.Clean(targetDir(projectDir))
+// stateFlag is --state: on its own it compares with the target folder (after asking whether to use
+// a saved baseline instead); --state=DIR compares with DIR, relative to the project folder.
+type stateFlag struct {
+	set bool
+	dir string
+}
+
+func (s *stateFlag) IsBoolFlag() bool { return true }
+
+func (s *stateFlag) String() string {
+	if s == nil || !s.set {
+		return ""
+	}
+	return s.dir
+}
+
+func (s *stateFlag) Set(v string) error {
+	switch v {
+	case "true":
+		*s = stateFlag{set: true}
+	case "false":
+		*s = stateFlag{}
+	case "":
+		return fmt.Errorf("expected a folder, e.g. --state=target/baseline")
+	default:
+		*s = stateFlag{set: true, dir: v}
+	}
+	return nil
+}
+
+// stateFolder checks dir has the manifest.json --state needs, and whether it has the
+// run_results.json the result: selectors need. It returns dir relative to the project when it's
+// inside it, since dbt runs from there.
+func stateFolder(projectDir, dir string) (rel string, results bool, err error) {
+	dir = filepath.Clean(dir)
 	if _, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
 		return "", false, fmt.Errorf("no manifest.json in %s", dir)
 	}
 	_, rerr := os.Stat(filepath.Join(dir, "run_results.json"))
 	results = rerr == nil
-	if rel, err := filepath.Rel(projectDir, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return rel, results, nil
+	if r, err := filepath.Rel(projectDir, dir); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return r, results, nil
 	}
 	return dir, results, nil
+}
+
+// chooseState settles which folder --state compares with. --state=DIR is used as given. Plain
+// --state means the target folder, which nearly every dbt command rewrites, so state:modified there
+// means "since the last dbt command". So it asks first: compare with target, save target's
+// artifacts as a baseline (target/baseline) that stays put until saved again, or use that baseline.
+// cmd is the ezdbt command, for the hint on reusing a baseline. ok is false if the user quit.
+func chooseState(projectDir, cmd string, flag stateFlag) (dir string, results bool, ok bool) {
+	if flag.dir != "" {
+		full := flag.dir
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(projectDir, full)
+		}
+		dir, results, err := stateFolder(projectDir, full)
+		if err != nil {
+			fail("Error: --state="+flag.dir+" has no manifest.json in it. Aborting.",
+				"Point it at a folder holding a manifest.json from an earlier dbt command (relative to "+projectDir+").")
+		}
+		return dir, results, true
+	}
+
+	target := filepath.Clean(targetDir(projectDir))
+	baseline := filepath.Join(target, "baseline")
+	tDir, tResults, tErr := stateFolder(projectDir, target)
+	bDir, bResults, bErr := stateFolder(projectDir, baseline)
+	if tErr != nil && bErr != nil {
+		fail("Error: --state needs the manifest.json written by an earlier dbt command. Aborting.",
+			tErr.Error()+". Run dbt once (e.g. ezdbt compile) before making your changes.")
+	}
+
+	say("DarkGray", "Nearly every dbt command rewrites "+filepath.Join(target, "manifest.json")+", so comparing with")
+	say("DarkGray", "target shows what's changed since the last one. Save it as a baseline to compare with a fixed point instead.")
+	var options []string
+	if tErr == nil {
+		options = append(options, "'y' to compare with target", "'s' to save target as the baseline and compare with that")
+	}
+	if bErr == nil {
+		saved := ""
+		if info, err := os.Stat(filepath.Join(baseline, "manifest.json")); err == nil {
+			saved = " (saved " + age(time.Since(info.ModTime()).Seconds()) + " ago)"
+		}
+		options = append(options, "'b' to compare with the baseline"+saved)
+	}
+	options = append(options, "or 'q' to quit")
+	fmt.Println()
+	line, got := prompt("Input " + strings.Join(options, ", "))
+	choice := strings.ToLower(strings.TrimSpace(line))
+	switch {
+	case !got || choice == "q":
+		say("DarkGray", "Quit.")
+		return "", false, false
+	case (choice == "" || choice == "y") && tErr == nil:
+		return tDir, tResults, true
+	case choice == "b" && bErr == nil:
+		say("DarkGray", "Comparing with the baseline in "+bDir+".")
+		return bDir, bResults, true
+	case choice == "s" && tErr == nil:
+		if err := saveBaseline(target, baseline); err != nil {
+			fail("Error: could not save the baseline. Aborting.", err.Error())
+		}
+		say("Green", "Saved target's manifest.json and run_results.json to "+baseline+".")
+		dir, results, _ := stateFolder(projectDir, baseline)
+		fmt.Print("Until you save again, compare with it straight away using: ")
+		say("Magenta", "ezdbt "+cmd+" --state="+filepath.ToSlash(dir))
+		return dir, results, true
+	}
+	say("Red", "Error: Invalid input. Aborting.")
+	os.Exit(1)
+	return "", false, false
+}
+
+// movingState reports whether state is the target folder itself, which the next dbt command (even
+// dbt ls) rewrites. Empty state means no --state.
+func movingState(projectDir, state string) bool {
+	if state == "" {
+		return false
+	}
+	if !filepath.IsAbs(state) {
+		state = filepath.Join(projectDir, state)
+	}
+	return strings.EqualFold(filepath.Clean(state), filepath.Clean(targetDir(projectDir)))
+}
+// saveBaseline copies target's manifest.json, and run_results.json if there is one, into baseline,
+// replacing what was saved before.
+func saveBaseline(target, baseline string) error {
+	if err := os.MkdirAll(baseline, 0o755); err != nil {
+		return err
+	}
+	os.Remove(filepath.Join(baseline, "run_results.json"))
+	for _, name := range []string{"manifest.json", "run_results.json"} {
+		data, err := os.ReadFile(filepath.Join(target, name))
+		if os.IsNotExist(err) && name == "run_results.json" {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(baseline, name), data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---------- small helpers ----------

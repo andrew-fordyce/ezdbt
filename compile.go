@@ -7,7 +7,7 @@
 //	ezdbt compile orders            pick from models whose name or path contains "orders"
 //	ezdbt compile stg_orders -d     compile it and everything downstream of it (-d=2: two generations)
 //	ezdbt compile --dir -u          pick directories, plus everything upstream of them
-//	ezdbt compile --state           pick from dbt's state: / result: selectors, e.g. state:modified (--state target)
+//	ezdbt compile --state           pick from dbt's state: / result: selectors, e.g. state:modified (--state=DIR: compare with DIR)
 //
 // Also: --target X (a different profiles.yml target), --exclude X (a dbt selector to leave out).
 package main
@@ -46,6 +46,9 @@ func (r compileRequest) args() []string {
 // listArgs is the 'l' preview: dbt ls for the same selection, listing the models that would compile.
 func (r compileRequest) listArgs() []string {
 	args := []string{"ls", "--select", withLineage(r.selectors, r.up, r.down), "--resource-type", "model"}
+	if r.state != "" {
+		args = append(args, "--state", r.state)
+	}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -60,7 +63,8 @@ func runCompile(args []string) int {
 	fs, o := flagsFor("compile", "[model | text-filter]")
 	var req compileRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
-	state := fs.Bool("state", false, "pick dbt's state: and result: selectors instead of models, read from target/")
+	var state stateFlag
+	fs.Var(&state, "state", "pick dbt's state: and result: selectors instead of models (--state=DIR to compare with DIR, not target/)")
 	fs.Var(&req.up, "u", "also compile upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also compile downstream children (-d=N for N generations)")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to use instead of the default")
@@ -84,16 +88,15 @@ func runCompile(args []string) int {
 	inProjectRoot := samePath(cwd, projectDir)
 
 	var list modelList
-	if *state {
+	if state.set {
 		if *dirs {
 			fail("Error: --dir and --state can't be used together. Aborting.")
 		}
-		var results bool
-		if req.state, results, err = stateDir(projectDir); err != nil {
-			fail("Error: --state needs the manifest.json written by an earlier dbt command. Aborting.",
-				err.Error()+". Run dbt once (e.g. ezdbt compile) before making your changes.")
+		var results, ok bool
+		if req.state, results, ok = chooseState(projectDir, "compile", state); !ok {
+			return 0
 		}
-		say("DarkGray", "Comparing with "+filepath.Join(req.state, "manifest.json")+", written by the last dbt command.")
+		say("DarkGray", "Comparing with "+filepath.Join(req.state, "manifest.json")+".")
 		if !results {
 			say("DarkGray", "No run_results.json there yet, so the result: selectors aren't listed.")
 		}
@@ -155,8 +158,9 @@ func runCompile(args []string) int {
 	}
 	fmt.Println()
 
+	moving := movingState(projectDir, req.state)
 	question := "Input 'y' to compile, 'l' to list the models first (dbt ls), or 'q' to quit"
-	if req.state != "" {
+	if moving {
 		question = "Input 'y' to compile, or 'q' to quit"
 	}
 	line, got := prompt(question)
@@ -167,8 +171,8 @@ func runCompile(args []string) int {
 			return 0
 		}
 	case "l":
-		if req.state != "" {
-			say("Red", "Error: 'l' isn't available with --state: dbt ls would overwrite the manifest being compared with. Aborting.")
+		if moving {
+			say("Red", "Error: 'l' isn't available when comparing with target: dbt ls would overwrite the manifest being compared with. Aborting.")
 			return 1
 		}
 		fmt.Println()

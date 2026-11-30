@@ -1,9 +1,9 @@
 // ezdbt - easy dbt. Friendly, interactive wrappers around common dbt commands.
 //
-//	ezdbt run     [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-//	ezdbt build   [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
-//	ezdbt compile [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
-//	ezdbt test    [model | text-filter] [--dir] [--state] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
+//	ezdbt run     [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+//	ezdbt build   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
+//	ezdbt compile [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
+//	ezdbt test    [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 //	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 //	ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
@@ -14,7 +14,7 @@
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
-// --state picks dbt's state: and result: selectors instead, read from target/.
+// --state picks dbt's state: and result: selectors instead, comparing with target/, a saved target/baseline, or --state=DIR.
 // -u / -d add upstream parents / downstream children (dbt's + operator), optionally N generations.
 //
 // Every command also accepts --no-tip.

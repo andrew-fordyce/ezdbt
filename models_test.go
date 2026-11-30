@@ -6,11 +6,12 @@ import (
 	"testing"
 )
 
-func TestStateDir(t *testing.T) {
+func TestStateFolder(t *testing.T) {
 	t.Setenv("DBT_TARGET_PATH", "")
 	project := t.TempDir()
-	if _, _, err := stateDir(project); err == nil {
-		t.Error("stateDir with no target/manifest.json: want an error")
+	target := filepath.Join(project, "target")
+	if _, _, err := stateFolder(project, target); err == nil {
+		t.Error("stateFolder with no manifest.json: want an error")
 	}
 
 	write := func(path, text string) {
@@ -22,24 +23,58 @@ func TestStateDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(project, "target", "manifest.json"), "{}")
-	if got, results, err := stateDir(project); err != nil || got != "target" || results {
-		t.Errorf("stateDir = %q, %v, %v; want \"target\", no results", got, results, err)
+	write(filepath.Join(target, "manifest.json"), "{}")
+	if got, results, err := stateFolder(project, target); err != nil || got != "target" || results {
+		t.Errorf("stateFolder = %q, %v, %v; want \"target\", no results", got, results, err)
 	}
-	write(filepath.Join(project, "target", "run_results.json"), "{}")
-	if _, results, _ := stateDir(project); !results {
-		t.Error("stateDir with run_results.json: want results")
+	write(filepath.Join(target, "run_results.json"), "{}")
+	if _, results, _ := stateFolder(project, target); !results {
+		t.Error("stateFolder with run_results.json: want results")
 	}
 
-	// a target-path outside the project stays absolute, since it isn't under where dbt runs
+	// a folder outside the project stays absolute, since it isn't under where dbt runs
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	write(filepath.Join(outside, "manifest.json"), "{}")
-	write(filepath.Join(project, "dbt_project.yml"), "name: x\ntarget-path: \""+filepath.ToSlash(outside)+"\"\n")
-	if got, _, err := stateDir(project); err != nil || got != outside {
-		t.Errorf("stateDir = %q, %v; want %q", got, err, outside)
+	if got, _, err := stateFolder(project, outside); err != nil || got != outside {
+		t.Errorf("stateFolder = %q, %v; want %q", got, err, outside)
+	}
+
+	// saving a baseline copies both files and drops a stale run_results.json
+	baseline := filepath.Join(target, "baseline")
+	if err := saveBaseline(target, baseline); err != nil {
+		t.Fatal(err)
+	}
+	if got, results, err := stateFolder(project, baseline); err != nil || got != filepath.Join("target", "baseline") || !results {
+		t.Errorf("after saveBaseline: %q, %v, %v; want target\\baseline with results", got, results, err)
+	}
+	os.Remove(filepath.Join(target, "run_results.json"))
+	if err := saveBaseline(target, baseline); err != nil {
+		t.Fatal(err)
+	}
+	if _, results, _ := stateFolder(project, baseline); results {
+		t.Error("saveBaseline without run_results.json: want the old one removed")
+	}
+
+	if !movingState(project, "target") || !movingState(project, target) {
+		t.Error("movingState(target): want true")
+	}
+	if movingState(project, filepath.Join("target", "baseline")) || movingState(project, "") {
+		t.Error("movingState(baseline or none): want false")
 	}
 }
 
+func TestStateFlag(t *testing.T) {
+	var f stateFlag
+	if err := f.Set("true"); err != nil || !f.set || f.dir != "" {
+		t.Errorf("--state: got %+v, %v", f, err)
+	}
+	if err := f.Set("target/baseline"); err != nil || !f.set || f.dir != "target/baseline" {
+		t.Errorf("--state=target/baseline: got %+v, %v", f, err)
+	}
+	if err := f.Set(""); err == nil {
+		t.Error("--state=: want an error")
+	}
+}
 func TestWithLineage(t *testing.T) {
 	var up, down depth
 	if err := up.Set("true"); err != nil {

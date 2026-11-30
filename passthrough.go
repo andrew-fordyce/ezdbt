@@ -63,7 +63,7 @@ var passthroughs = map[string]passthroughSpec{
 	},
 	"version": {
 		dbtArgs: []string{"--version"},
-		tip:     "Shows the installed dbt version (and adapters, for v1). Not project-specific, so it runs from the current folder.",
+		tip:     "Shows ezdbt's version, then dbt's (and its adapters, for v1). Not project-specific, so it runs from the current folder.",
 	},
 }
 
@@ -127,6 +127,9 @@ func runPassthrough(name string, args []string) int {
 	}
 
 	fmt.Println()
+	if name == "version" {
+		say("Gray", "ezdbt "+ezdbtVersion())
+	}
 	say("DarkGray", "Command to execute:")
 	say("DarkGray", displayCommand(dbtArgs))
 	if !inProjectRoot {

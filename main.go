@@ -4,7 +4,7 @@
 //	ezdbt build   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 //	ezdbt compile [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 //	ezdbt test    [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
-//	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
+//	ezdbt list    [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 //	ezdbt seed    [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 //	ezdbt run-operation [macro | text-filter] [--packages] [--args YAML] [--target X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
@@ -21,8 +21,9 @@
 //	ezdbt clean   [--outside]
 //	ezdbt deps | parse | check | init | system | environment | invocation | login | version | source
 //	                                                        (passed through to dbt as-is; --help works too)
+//	ezdbt --version                                         (ezdbt's own version; ezdbt version shows dbt's too)
 //
-// dbt's own spellings work too: list (ls), fmt (format), env (environment), state explain (state-explain).
+// dbt's own spellings work too: ls (list), fmt (format), env (environment), state explain (state-explain).
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -36,7 +37,27 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
+
+// version is ezdbt's own version, set when building a release:
+//
+//	go build -ldflags "-X main.version=v1.0.0"
+//
+// Without it, the version Go stamps into the build is used: the module version for
+// `go install ...@v1.0.0`, or one worked out from git for a local build on Go 1.24+. Otherwise "dev".
+var version = "dev"
+
+// ezdbtVersion is the version ezdbt --version reports.
+func ezdbtVersion() string {
+	if version != "dev" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return version
+}
 
 type command struct {
 	name    string
@@ -49,7 +70,7 @@ var commands = []command{
 	{"build", "interactively choose dbt models and build them", runBuild},
 	{"compile", "interactively choose dbt models and compile them", runCompile},
 	{"test", "interactively choose dbt models and run their tests", runTest},
-	{"ls", "list the project's models, tests, seeds and sources, filtered by text or lineage", runLs},
+	{"list", "list the project's models, tests, seeds and sources, filtered by text or lineage", runList},
 	{"seed", "interactively choose dbt seeds (CSVs) and load them", runSeed},
 	{"run-operation", "interactively choose a macro, fill in its arguments, and run it", runRunOperation},
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
@@ -71,15 +92,15 @@ var commands = []command{
 	{"environment", "show local and dbt platform configuration (dbt platform CLI)", passthroughRunner("environment")},
 	{"invocation", "list active dbt invocations (dbt platform CLI)", passthroughRunner("invocation")},
 	{"login", "sign in to dbt platform (dbt platform CLI)", passthroughRunner("login")},
-	{"version", "show the installed dbt version", passthroughRunner("version")},
+	{"version", "show ezdbt's and the installed dbt's versions", passthroughRunner("version")},
 	{"source", "work with sources (source freshness has a picker: ezdbt freshness)", passthroughRunner("source")},
 	{"rpc", "(retired) explain why ezdbt doesn't pass this through", runRpc},
 }
 
 // aliases are dbt's own spellings of commands ezdbt has under another name.
-var aliases = map[string]string{"list": "ls", "fmt": "format", "env": "environment"}
+var aliases = map[string]string{"ls": "list", "fmt": "format", "env": "environment"}
 
-// resolveAlias rewrites dbt's spellings (list, fmt, env, "state explain") to ezdbt's commands.
+// resolveAlias rewrites dbt's spellings (ls, fmt, env, "state explain") to ezdbt's commands.
 func resolveAlias(args []string) []string {
 	if len(args) >= 2 && args[0] == "state" && args[1] == "explain" {
 		return append([]string{"state-explain"}, args[2:]...)
@@ -98,7 +119,7 @@ func usage(w io.Writer) {
 		fmt.Fprintf(w, "  %-13s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "run `ezdbt <command> --help` for a command's options")
+	fmt.Fprintln(w, "run `ezdbt <command> --help` for a command's options, `ezdbt --version` for ezdbt's version")
 	fmt.Fprintln(w, "environment: NO_COLOR turns colours off; NONSENSE_NO_TIPS hides the explanatory tips")
 }
 
@@ -106,6 +127,10 @@ func main() {
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		usage(os.Stdout)
+		return
+	}
+	if args[0] == "--version" {
+		fmt.Println("ezdbt " + ezdbtVersion())
 		return
 	}
 	args = resolveAlias(args)

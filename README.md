@@ -11,7 +11,7 @@ ezdbt run       [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] 
 ezdbt build     [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--full-refresh] [--target X] [--exclude X]
 ezdbt compile   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 ezdbt test      [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
-ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
+ezdbt list      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt seed      [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 ezdbt run-operation [macro | text-filter] [--packages] [--args YAML] [--target X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
@@ -31,13 +31,14 @@ ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
 ezdbt clean     [--outside]
 ezdbt deps | parse | check | init | system | environment | invocation | login | version | source
                 # passed through to dbt as-is (project detection + a tip, nothing to pick)
+ezdbt --version # ezdbt's own version
 ```
 
 - `run` - run the chosen models
 - `build` - build the chosen models (run, then test, seed and snapshot in DAG order)
 - `compile` - compile the chosen models (render Jinja and resolve references) without running them
 - `test` - run the tests attached to the chosen models
-- `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
+- `list` (or `ls`) - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 - `seed` - load the chosen seeds (CSV files) into the warehouse as tables
 - `run-operation` - choose a macro, answer a prompt for each of its arguments, and run it (the `--args` YAML is built for you)
 - `snapshot` - take the chosen snapshots
@@ -53,7 +54,7 @@ ezdbt deps | parse | check | init | system | environment | invocation | login | 
 - `clean` - see what `dbt clean` would delete and what goes with it (last run's results, the `--state` baseline, packages), then confirm; `k` keeps the baseline
 - `deps`, `parse`, `check`, `init`, `system`, `environment`, `invocation`, `login`, `version`, `source` - nothing to pick, so these just run with project detection and a tip; see [Passthrough commands](#passthrough-commands)
 
-Every command also takes `--no-tip` and `--help`. dbt's own spellings work too: `list` (`ls`),
+Every command also takes `--no-tip` and `--help`. dbt's own spellings work too: `ls` (`list`),
 `fmt` (`format`), `env` (`environment`) and `state explain` (`state-explain`). Any dbt command not
 listed above (e.g. a future dbt command) is passed through to dbt the same way, with no tip and no
 project detection.
@@ -67,10 +68,12 @@ go build -o ezdbt .        # ezdbt.exe on Windows
 ```
 
 Put the binary somewhere on your PATH, then run it from anywhere inside a dbt project.
+`ezdbt --version` shows which ezdbt you have (for a plain `go build`, "dev", or on Go 1.24+ a
+version worked out from git); `ezdbt version` shows ezdbt's and dbt's.
 
 ## Choosing what to act on
 
-The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`, `clone`) share one picker; `ls`,
+The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`, `clone`) share one picker; `list`,
 `seed`, `run-operation`, `snapshot`, `freshness`, `debug` and `show` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
@@ -177,15 +180,16 @@ the artifacts, usually production's, so that `state:modified` means "different f
 **Coming later:** a remote state. `--state=DIR` already works with artifacts pulled down from
 elsewhere (e.g. a prod `manifest.json` kept in a repo); fetching them could be automated later.
 
-### ls
+### list
 
 ```bash
-ezdbt ls orders               # every model, test, seed, source... whose name or path contains "orders"
-ezdbt ls orders --type test   # just those tests (model, test, seed, snapshot, source, ...)
-ezdbt ls stg_orders -d        # stg_orders and everything downstream of it
+ezdbt list orders               # every model, test, seed, source... whose name or path contains "orders"
+ezdbt list orders --type test   # just those tests (model, test, seed, snapshot, source, ...)
+ezdbt list stg_orders -d        # stg_orders and everything downstream of it
 ```
 
-Runs `dbt ls --output json` and shows one table (type, name, path), grouped by type with counts.
+`ezdbt ls` does the same, like dbt. Runs `dbt ls --output json` and shows one table (type, name,
+path), grouped by type with counts.
 Unlike dbt's `--select`, the text filter is a plain substring match on any resource's name or path,
 so it finds the tests, sources and seeds for something as well as its models. With `-u` / `-d` the
 filter instead chooses the models to start from, and the list follows their lineage.
@@ -452,7 +456,7 @@ ezdbt system        # dbt system (dbt v2)
 ezdbt environment   # dbt environment (dbt platform CLI)
 ezdbt invocation    # dbt invocation (dbt platform CLI)
 ezdbt login         # dbt login (dbt platform CLI)
-ezdbt version       # dbt --version
+ezdbt version       # ezdbt's version, then dbt --version
 ezdbt source ...    # dbt source (source freshness has a picker: ezdbt freshness)
 ```
 
@@ -531,7 +535,7 @@ one small method makes it easy to unit-test without running dbt.
 
 Notes on individual commands:
 
-- `ls.go` - parses `dbt ls --output json` line by line and text-filters every resource type itself
+- `list.go` - parses `dbt ls --output json` line by line and text-filters every resource type itself
 - `seed.go` - finds `.csv` files in `seed-paths` itself and counts their rows with `encoding/csv`
 - `run_operation.go` - scans `.sql` files in `macro-paths` (and packages' with `--packages`) for
   macro signatures; picks one macro, not several; builds `--args` from the answers (`yamlArg`)
@@ -561,7 +565,7 @@ Notes on individual commands:
   args and whether the command needs a project), `passthroughArgs` builds the dbt command line and
   separates out `--no-tip` without a `flag.FlagSet` (so dbt's own flags for these commands need no
   ezdbt change); `main.go` falls back to it for any command not registered, so new dbt commands
-  work straight away. `resolveAlias` in `main.go` maps dbt's spellings (`list`, `fmt`, `env`,
+  work straight away. `resolveAlias` in `main.go` maps dbt's spellings (`ls`, `fmt`, `env`,
   `state explain`) to ezdbt's commands first
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
@@ -582,6 +586,14 @@ go vet ./...
 go test ./...
 go build -o ezdbt .
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ezdbt.exe .
+```
+
+For a release, stamp the version so `ezdbt --version` reports it (`go install ...@v1.0.0` builds
+get it from the module version automatically):
+
+```bash
+git tag v1.0.0
+go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags)" -o ezdbt .
 ```
 
 CI (`.github/workflows/ci.yml`) runs the tests and builds for Linux and Windows on every push to
@@ -612,7 +624,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks), deps/parse/check/init/system/environment/invocation/login/version/source (passthrough, plus any unlisted dbt command), dbt's aliases (list, fmt, env, state explain).
+Done: run, build, compile, test (all with --state, state: and result:), list, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks), deps/parse/check/init/system/environment/invocation/login/version/source (passthrough, plus any unlisted dbt command), dbt's aliases (ls, fmt, env, state explain), `ezdbt --version`.
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing

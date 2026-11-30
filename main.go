@@ -19,13 +19,15 @@
 //	ezdbt show    [model | test | analysis | text-filter] [--limit N] [--target X]
 //	ezdbt show --info [view | text-filter] [--limit N] (dbt v2)
 //	ezdbt clean   [--outside]
+//	ezdbt deps | parse | check | init | system | environment | invocation | login | version
+//	                                                        (passed through to dbt as-is; --help works too)
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
 // --state picks dbt's state: and result: selectors instead, comparing with target/, a saved target/baseline, or --state=DIR.
 // -u / -d add upstream parents / downstream children (dbt's + operator), optionally N generations.
 //
-// Every command also accepts --no-tip.
+// Every command also accepts --no-tip. Any other dbt command (e.g. source) is passed through too.
 package main
 
 import (
@@ -59,6 +61,16 @@ var commands = []command{
 	{"state-explain", "see why dbt State ran, skipped or cloned each node in the last run (dbt v2)", runStateExplain},
 	{"show", "interactively choose a model, analysis or failed test and preview its rows", runShow},
 	{"clean", "see what dbt clean would delete (and what depends on it) before it does", runClean},
+	{"deps", "install the packages listed in packages.yml", passthroughRunner("deps")},
+	{"parse", "parse the project and write the manifest, without running anything", passthroughRunner("parse")},
+	{"check", "run the project's configured checks and report pass/fail (dbt v2)", passthroughRunner("check")},
+	{"init", "scaffold a new dbt project or profile (dbt's own interactive prompts)", passthroughRunner("init")},
+	{"system", "update or uninstall the dbt v2 CLI, or install ADBC adapter drivers (dbt v2)", passthroughRunner("system")},
+	{"environment", "show local and dbt platform configuration (dbt platform CLI)", passthroughRunner("environment")},
+	{"invocation", "list active dbt invocations (dbt platform CLI)", passthroughRunner("invocation")},
+	{"login", "sign in to dbt platform (dbt platform CLI)", passthroughRunner("login")},
+	{"version", "show the installed dbt version", passthroughRunner("version")},
+	{"rpc", "(retired) explain why ezdbt doesn't pass this through", runRpc},
 }
 
 func usage(w io.Writer) {
@@ -86,7 +98,8 @@ func main() {
 			os.Exit(c.run(args[1:]))
 		}
 	}
-	fmt.Fprintf(os.Stderr, "ezdbt: unknown command %q\n\n", args[0])
-	usage(os.Stderr)
-	os.Exit(2)
+	// Not one of ezdbt's own commands: pass it through to dbt as-is, so a dbt command ezdbt
+	// hasn't caught up with still works, and typos get dbt's own "no such command" error.
+	useColor = os.Getenv("NO_COLOR") == "" && enableColor()
+	os.Exit(runPassthrough(args[0], args[1:]))
 }

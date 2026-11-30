@@ -29,6 +29,8 @@ ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt 
 ezdbt show      [model | test | analysis | text-filter] [--limit N] [--target X]
 ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
 ezdbt clean     [--outside]
+ezdbt deps | parse | check | init | system | environment | invocation | login | version
+                # passed through to dbt as-is (project detection + a tip, nothing to pick)
 ```
 
 - `run` - run the chosen models
@@ -49,8 +51,10 @@ ezdbt clean     [--outside]
 - `state-explain` - pick a node for the full `--verbose` breakdown of why dbt State ran, skipped or cloned it (`dbt state explain`, dbt v2)
 - `show` - preview the first rows of a chosen model, analysis, or test that failed in the last run (`dbt show`); on dbt v2, `--info` queries the dbt Information Schema instead
 - `clean` - see what `dbt clean` would delete and what goes with it (last run's results, the `--state` baseline, packages), then confirm; `k` keeps the baseline
+- `deps`, `parse`, `check`, `init`, `system`, `environment`, `invocation`, `login`, `version` - nothing to pick, so these just run with project detection and a tip; see [Passthrough commands](#passthrough-commands)
 
-Every command also takes `--no-tip` and `--help`.
+Every command also takes `--no-tip` and `--help`. Any dbt command not listed above (e.g. `source`,
+or a future dbt command) is passed through to dbt the same way, with no tip and no project detection.
 
 ## Install
 
@@ -435,6 +439,37 @@ dbt only deletes clean-targets inside the project unless told otherwise, and the
 errors on the others. They're listed as skipped; `--outside` passes
 `--no-clean-project-files-only` (dbt v2) to delete them too, with the same checks.
 
+### Passthrough commands
+
+```bash
+ezdbt deps          # dbt deps
+ezdbt parse         # dbt parse
+ezdbt check         # dbt check (dbt v2)
+ezdbt init          # dbt init
+ezdbt system        # dbt system (dbt v2)
+ezdbt environment   # dbt environment (dbt platform CLI)
+ezdbt invocation    # dbt invocation (dbt platform CLI)
+ezdbt login         # dbt login (dbt platform CLI)
+ezdbt version       # dbt --version
+```
+
+These have nothing to pick - no model, node or target to choose - and nothing destructive enough
+to ask "are you sure?" first, so ezdbt just runs them: a one-line explanation of what the command
+does (unless `--no-tip`), the project found the same way as every other command, and then dbt gets
+everything else on the command line untouched (so `--add-package`, `--version 2.0.1`, or any flag
+dbt adds later all keep working without an ezdbt change). `init`, `system`, `environment`,
+`invocation`, `login` and `version` aren't about an existing project, so they run from the current
+folder instead of looking for one.
+
+`dbt rpc` isn't passed through: it's the old long-running RPC server, retired well before dbt v2,
+so `ezdbt rpc` just explains that instead of trying to run it.
+
+Any dbt command not in this list - a newer dbt command ezdbt hasn't added an explainer for, or
+`source` (beyond `freshness`, see above) - is passed through the same way, minus the explanation
+and the project detection: `ezdbt <command> [args...]` runs `dbt <command> [args...]` from wherever
+you are, same as typing `dbt` yourself. A typo gets dbt's own "no such command" error rather than
+ezdbt's.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -519,6 +554,11 @@ Notes on individual commands:
 - `clean.go` - no picker; `inspectCleanTargets` sizes each clean-target, matches it against known
   artifacts (`cleanLosses`) and flags mistakes (project or source paths, `git ls-files`); `k` renames
   `target/baseline` aside around `dbt clean`
+- `passthrough.go` - no picker, no request type; one map of `name -> passthroughSpec` (a tip, dbt
+  args and whether the command needs a project), `passthroughArgs` builds the dbt command line and
+  separates out `--no-tip` without a `flag.FlagSet` (so dbt's own flags for these commands need no
+  ezdbt change); `main.go` falls back to it for any command not registered, so new dbt commands
+  work straight away
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -568,7 +608,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks).
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks), deps/parse/check/init/system/environment/invocation/login/version (passthrough, plus any unlisted dbt command).
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
@@ -587,11 +627,14 @@ Still worth doing (picker):
   it, and what plain `dbt clean` actually does with a clean-target outside the project (the docs
   say it errors). With `ai_provider` set, `dbt clean` also removes the agent skills dbt installed,
   which the preview doesn't list.
+- passthrough follow-up: `environment`, `invocation`, `login` and `system` are described from their
+  docs pages, not tried against a real dbt platform CLI or v2 install, so check the tips and the
+  "runs from the current folder" choice (rather than requiring a project) against one.
 
 Light or no wrapper:
-- deps, parse, init, help - nothing to choose; init is already interactive.
-- source beyond freshness, check (v2): niche.
-- dbt platform CLI (environment, invocation, login), system: skip.
+- help - nothing to choose, built into the flag parsing.
+- source beyond freshness: niche (`source freshness` is covered by `freshness`).
+- rpc: retired; `ezdbt rpc` explains that instead of passing it through.
 
 State mode next steps:
 - Done: target/baseline (saved from the prompt) and --state=DIR.
@@ -616,7 +659,11 @@ Everything else there is already Done or in the lists above; these are the ones 
 - **state explain (v2 only, needs dbt State on)** - done: picks a node from the decision summary
   for the full `--verbose` breakdown, with a `logs/state/*.jsonl` picker for an older run. Open
   questions are in "Still worth doing" above (decision names, unit test selection).
-- **rpc, version** - rpc is the old dbt-rpc server and version is a `--version` flag, not a
-  command with anything to pick: skip both, same as the rest of the skip list.
+- **rpc, version** - done differently: version is passed through as `dbt --version` (nothing to
+  pick, so no explainer file of its own); rpc is the old dbt-rpc server, retired before v2, so
+  `ezdbt rpc` explains that instead of running it.
+- **deps, parse, check, init, system, environment, invocation, login** - done: passed through with
+  a one-line tip and project detection (or none, for the ones that aren't project-specific); see
+  "Passthrough commands" above.
 - `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're out of the skip
   list above.

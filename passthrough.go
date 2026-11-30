@@ -1,0 +1,146 @@
+// passthrough.go - thin wrappers for the dbt commands that have nothing to pick and nothing
+// destructive enough to confirm first: project detection and a one-line tip, then straight to
+// dbt, with all other arguments passed through untouched (no flag parsing of our own, so new dbt
+// flags keep working without ezdbt changes). Anything not listed below is passed through too, so
+// a dbt command ezdbt hasn't caught up with still works via `ezdbt <command>`.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+// passthroughSpec describes one dbt command run as-is.
+type passthroughSpec struct {
+	dbtArgs     []string // the dbt command line start, e.g. ["deps"]
+	tip         string   // shown before running, unless --no-tip
+	v2Only      bool     // stop on dbt v1 (requireDbtV2)
+	needProject bool     // false for commands that aren't about a project (login, version, ...)
+}
+
+var passthroughs = map[string]passthroughSpec{
+	"deps": {
+		dbtArgs:     []string{"deps"},
+		tip:         "dbt deps installs the packages listed in packages.yml / dependencies.yml into dbt_packages. Nothing to pick: this just runs it from the project root.",
+		needProject: true,
+	},
+	"parse": {
+		dbtArgs:     []string{"parse"},
+		tip:         "dbt parse builds the manifest without running anything, mostly to check the project parses or to warm dbt's partial-parse cache.",
+		needProject: true,
+	},
+	"check": {
+		dbtArgs:     []string{"check"},
+		tip:         "dbt check (v2) runs the checks defined under docs.build.checks in your project and reports pass/fail; an unknown check name fails the command.",
+		v2Only:      true,
+		needProject: true,
+	},
+	"init": {
+		dbtArgs: []string{"init"},
+		tip:     "dbt init scaffolds a new dbt project (or a profile for an existing one) and asks its own questions, so this runs from the current folder rather than looking for an existing project.",
+	},
+	"system": {
+		dbtArgs: []string{"system"},
+		tip:     "dbt system (v2) manages the dbt v2 CLI binary itself: update, uninstall, or install ADBC adapter drivers. Only for CDN installs of v2, and not about this project, so it runs from the current folder.",
+		v2Only:  true,
+	},
+	"environment": {
+		dbtArgs: []string{"environment"},
+		tip:     "dbt environment (dbt platform CLI, or 'dbt env') shows your local and dbt platform configuration: account, project, environment. Not project-specific, so it runs from the current folder.",
+	},
+	"invocation": {
+		dbtArgs: []string{"invocation"},
+		tip:     "dbt invocation (dbt platform CLI) lists currently active dbt invocations, e.g. to debug a hanging run or a 'Session occupied' error. Not project-specific, so it runs from the current folder.",
+	},
+	"login": {
+		dbtArgs: []string{"login"},
+		tip:     "dbt login opens a browser to sign in to dbt platform (needed for dbt State and the VS Code extension's Catalog tab). Not project-specific, so it runs from the current folder.",
+	},
+	"version": {
+		dbtArgs: []string{"--version"},
+		tip:     "Shows the installed dbt version (and adapters, for v1). Not project-specific, so it runs from the current folder.",
+	},
+}
+
+// passthroughRunner builds a command.run function for a dbt command with nothing to pick.
+func passthroughRunner(name string) func([]string) int {
+	return func(args []string) int { return runPassthrough(name, args) }
+}
+
+// passthroughArgs splits a passthrough command's raw arguments into the dbt command line to run
+// and whether --no-tip was among them (it isn't a dbt flag, so it's filtered out here).
+func passthroughArgs(name string, args []string) (dbtArgs []string, noTip bool) {
+	spec, known := passthroughs[name]
+	if !known {
+		spec = passthroughSpec{dbtArgs: []string{name}}
+	}
+	noTip = os.Getenv("NONSENSE_NO_TIPS") != ""
+	dbtArgs = append([]string{}, spec.dbtArgs...)
+	for _, a := range args {
+		if a == "--no-tip" {
+			noTip = true
+			continue
+		}
+		dbtArgs = append(dbtArgs, a)
+	}
+	return dbtArgs, noTip
+}
+
+// runPassthrough is any dbt command with nothing to pick: preflight, tip, project detection
+// (unless the command isn't project-specific), then straight to dbt with args passed through as-is.
+// Unlisted commands run the same way, with no tip and no project detection, so new dbt commands
+// still work through ezdbt.
+func runPassthrough(name string, args []string) int {
+	spec, known := passthroughs[name]
+	if !known {
+		spec = passthroughSpec{dbtArgs: []string{name}}
+	}
+	dbtArgs, noTip := passthroughArgs(name, args)
+
+	preflight()
+	if spec.tip != "" && !noTip {
+		say("Blue", spec.tip)
+	}
+	if spec.v2Only {
+		requireDbtV2(name)
+	}
+
+	var inProjectRoot bool
+	if spec.needProject {
+		projectDir, projectSource, err := dbtProjectDir()
+		if err != nil {
+			fail("Error: could not find a dbt project. Aborting.",
+				"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
+		}
+		dbtWorkDir = projectDir
+		say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
+		cwd, _ := os.Getwd()
+		inProjectRoot = samePath(cwd, projectDir)
+	} else {
+		dbtWorkDir = ""
+		inProjectRoot = true
+	}
+
+	fmt.Println()
+	say("DarkGray", "Command to execute:")
+	say("DarkGray", displayCommand(dbtArgs))
+	if !inProjectRoot {
+		say("DarkGray", "(from "+dbtWorkDir+")")
+	}
+	fmt.Println()
+
+	if !runDbt(dbtArgs...) {
+		return 1
+	}
+	return 0
+}
+
+// runRpc explains that dbt rpc is retired, rather than passing it through.
+func runRpc(args []string) int {
+	fmt.Println()
+	say("Yellow", "dbt rpc was the old long-running RPC server for compiling and running queries; it was")
+	say("Yellow", "retired well before v2 and isn't passed through by ezdbt.")
+	fmt.Println("Use dbt's regular commands instead, or dbt platform's API for programmatic access.")
+	fmt.Println()
+	return 1
+}

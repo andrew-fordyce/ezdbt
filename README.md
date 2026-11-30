@@ -228,7 +228,7 @@ before dbt runs, since they're the most common reason `dbt debug` fails.
 ```bash
 ezdbt format                  # pick models ('a' for every SQL file in the project)
 ezdbt format --check          # only report what isn't formatted; change nothing
-ezdbt format -l indent=2      # override a layout rule for this run (repeatable)
+ezdbt format -l indent=2      # override a layout rule for this run (repeatable; long form --layout)
 ```
 
 Runs `dbt format` (dbt v2) on the picked files or directories, one run per path. At the prompt,
@@ -355,7 +355,8 @@ Still worth doing (picker):
   needs a sample of `dbt lint --format json` output first.
 
 Light or no wrapper:
-- clean - nothing to pick; only worth it to warn before losing run_results.json or generated docs.
+- clean - nothing to pick; only worth it to warn before losing run_results.json, generated docs or
+  the --state baseline in target/baseline.
 - deps, parse, init, help - nothing to choose; init is already interactive.
 - source beyond freshness, check (v2): niche.
 - dbt platform CLI (cancel, environment, invocation, login, reattach), system, wizard: skip.
@@ -363,6 +364,7 @@ Light or no wrapper:
 State mode next steps:
 - Done: target/baseline (saved from the prompt) and --state=DIR.
 - Maybe: fetching a prod manifest (e.g. from dbt Cloud) into a folder for --state=DIR.
+- --defer / --favor-state / clone: only useful once --state=DIR points at a prod manifest. Do clone first.
 
 Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
 `dbtf` alias, and Sync-DbtVersion.ps1.

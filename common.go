@@ -254,6 +254,20 @@ func modelPaths(projectYml string) []string {
 	return projectPaths(projectYml, "model-paths", "models")
 }
 
+// projectSetting reads a top-level setting such as profile: or name: from dbt_project.yml content,
+// or "" if it isn't set.
+func projectSetting(projectYml, key string) string {
+	for _, line := range strings.Split(strings.ReplaceAll(projectYml, "\r\n", "\n"), "\n") {
+		if rest, ok := strings.CutPrefix(line, key+":"); ok {
+			if i := strings.Index(rest, " #"); i >= 0 {
+				rest = rest[:i]
+			}
+			return strings.Trim(strings.TrimSpace(rest), `"'`)
+		}
+	}
+	return ""
+}
+
 // projectPaths reads a list setting such as model-paths from dbt_project.yml content, in either
 // YAML list style (["a", "b"] or "- a" lines), falling back to def when it isn't set.
 func projectPaths(projectYml, key, def string) []string {

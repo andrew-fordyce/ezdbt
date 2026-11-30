@@ -13,6 +13,7 @@ ezdbt compile   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] 
 ezdbt test      [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 ezdbt seed      [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
+ezdbt run-operation [macro | text-filter] [--packages] [--args YAML] [--target X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | model | text-filter] [--tables] [--type source|model] [--target X] [--exclude X]
 ezdbt retry
@@ -28,6 +29,7 @@ ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 - `test` - run the tests attached to the chosen models
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
 - `seed` - load the chosen seeds (CSV files) into the warehouse as tables
+- `run-operation` - choose a macro, answer a prompt for each of its arguments, and run it (the `--args` YAML is built for you)
 - `snapshot` - take the chosen snapshots
 - `freshness` - check how fresh the chosen sources' (and on dbt v2, models') data is, then summarise what needs attention
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
@@ -50,7 +52,7 @@ Put the binary somewhere on your PATH, then run it from anywhere inside a dbt pr
 ## Choosing what to act on
 
 The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share one picker; `ls`,
-`seed`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
+`seed`, `run-operation`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
 |-----------------|--------|
@@ -184,6 +186,30 @@ size. Seeds over 1 MB are shown in yellow: dbt's docs say seeds are for small re
 changing a CSV's columns; a normal load keeps the table and replaces its rows. Afterwards it
 suggests `dbt run --select seed+`, since loading a seed doesn't rebuild the models that read from
 it. There's no `-u` / `-d`: seeds have no parents, and `dbt seed` only ever loads seeds.
+
+### run-operation
+
+```bash
+ezdbt run-operation                   # pick from the project's macros
+ezdbt run-operation grant_select      # that macro straight away; you're still asked for its arguments
+ezdbt run-operation --packages star   # include installed packages' macros, e.g. dbt_utils.star
+ezdbt run-operation grant_select --args '{role: reporter}'   # pass --args yourself, no prompts
+```
+
+Finds the `{% macro name(args) %}` blocks in `.sql` files under `macro-paths` (default `macros`)
+and shows each one's arguments and defaults. `--packages` adds the macros of every package under
+`packages-install-path` (default `dbt_packages`), named `package.macro`, leaving out adapter
+implementations (`default__x`) and old-style tests (`test_x`).
+
+After you pick one macro, it asks for each argument in turn: Enter keeps the default (or leaves a
+required one out, with a warning). It builds the `--args` YAML from your answers:
+
+- Plain text is quoted as a string, so `reporter`, `my_schema.old_table` or `a: b` arrive as text.
+- Numbers, `true` / `false` / `null`, `[lists]` and `{mappings}` go in as typed.
+- Quote a value (`'7'`) to force it to be text.
+
+It runs against your target, so it shows which target before you confirm. There's no `l`
+preview: dbt has nothing to list for an operation.
 
 ### snapshot
 
@@ -327,6 +353,8 @@ Notes on individual commands:
 
 - `ls.go` - parses `dbt ls --output json` line by line and text-filters every resource type itself
 - `seed.go` - finds `.csv` files in `seed-paths` itself and counts their rows with `encoding/csv`
+- `run_operation.go` - scans `.sql` files in `macro-paths` (and packages' with `--packages`) for
+  macro signatures; picks one macro, not several; builds `--args` from the answers (`yamlArg`)
 - `snapshot.go` - finds snapshots in `snapshot-paths` itself: `.sql` blocks and YAML with `relation:`
 - `freshness.go` - `dbt --version` (`dbtMajorVersion`) picks `dbt freshness` (v2) or `dbt source freshness`
   (v1); reads `sources:` YAML by hand, and models' freshness from `dbt ls --output json` (v2);
@@ -379,11 +407,11 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format.
 
 Still worth doing (picker):
-- run-operation - list the macros in macros/ (`{% macro name(args) %}`), pick one, prompt for each
-  argument, then build the --args YAML, which is easy to get wrong by hand.
+- run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
+  to pick, so not wrapped yet. Could show a macro's description from its `macros:` YAML in the picker.
 - show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.
 - clone - model picker plus --state pointing at a prod manifest. Only for deferral/state users.
 - lint (v2 only) - like format, plus `--changed`, then offer `--fix` and re-lint. A results summary

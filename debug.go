@@ -112,15 +112,7 @@ func renderEnv(v string) string {
 
 // profileName reads profile: from dbt_project.yml content.
 func profileName(projectYml string) string {
-	for _, line := range strings.Split(strings.ReplaceAll(projectYml, "\r\n", "\n"), "\n") {
-		if rest, ok := strings.CutPrefix(line, "profile:"); ok {
-			if i := strings.Index(rest, " #"); i >= 0 {
-				rest = rest[:i]
-			}
-			return strings.Trim(strings.TrimSpace(rest), `"'`)
-		}
-	}
-	return ""
+	return projectSetting(projectYml, "profile")
 }
 
 // readProfile finds the named profile in profiles.yml content. found is false if it isn't there,

@@ -6,6 +6,7 @@
 //	ezdbt test    [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 //	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
 //	ezdbt seed    [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
+//	ezdbt run-operation [macro | text-filter] [--packages] [--args YAML] [--target X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 //	ezdbt freshness [source | model | text-filter] [--tables] [--type source|model] [--target X] [--exclude X]
 //	ezdbt retry
@@ -40,6 +41,7 @@ var commands = []command{
 	{"test", "interactively choose dbt models and run their tests", runTest},
 	{"ls", "list the project's models, tests, seeds and sources, filtered by text or lineage", runLs},
 	{"seed", "interactively choose dbt seeds (CSVs) and load them", runSeed},
+	{"run-operation", "interactively choose a macro, fill in its arguments, and run it", runRunOperation},
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
 	{"freshness", "interactively choose dbt sources (and models, on dbt v2) and check how fresh their data is", runFreshness},
 	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},
@@ -53,7 +55,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "commands:")
 	for _, c := range commands {
-		fmt.Fprintf(w, "  %-9s %s\n", c.name, c.summary)
+		fmt.Fprintf(w, "  %-13s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "run `ezdbt <command> --help` for a command's options")

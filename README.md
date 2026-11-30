@@ -23,6 +23,8 @@ ezdbt debug     [target | text-filter] [--connection]
 ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 ezdbt lint      [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [--exclude-rules X]
                 [--config PATH] [--jinja-render-mode symbolic|rendered|turbo]
+ezdbt clone     [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--state DIR]
+                [--full-refresh] [--threads N] [--target X] [--exclude X]
 ```
 
 - `run` - run the chosen models
@@ -39,6 +41,7 @@ ezdbt lint      [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [-
 - `debug` - choose a profile target, see its settings and any unset env vars, then check it (`dbt debug`)
 - `format` - format the chosen models' SQL with your `.sqlfluff` layout rules (`dbt format`, dbt v2)
 - `lint` - lint the chosen models' SQL against your `.sqlfluff` rules, then offer to apply the auto-fixes (`dbt lint`, dbt v2)
+- `clone` - clone the chosen models from another environment (usually prod) into your target (`dbt clone`)
 
 Every command also takes `--no-tip` and `--help`.
 
@@ -54,7 +57,7 @@ Put the binary somewhere on your PATH, then run it from anywhere inside a dbt pr
 
 ## Choosing what to act on
 
-The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`) share one picker; `ls`,
+The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`, `clone`) share one picker; `ls`,
 `seed`, `run-operation`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
@@ -315,6 +318,35 @@ fixes with `git diff`. `--format json` / `github-annotation` aren't offered; the
 `format` and `lint` check `dbt --version` first and stop on dbt v1. If they can't tell the
 version (e.g. the dbt platform CLI), they warn and let dbt try.
 
+### clone
+
+```bash
+ezdbt clone                         # pick models to clone from prod into your target
+ezdbt clone stg_orders -d           # that model and everything downstream of it
+ezdbt clone --modified -d           # state:modified and its children (new or changed since prod)
+ezdbt clone --state=prod-artifacts  # say which folder holds prod's manifest.json
+ezdbt clone --dir --full-refresh    # pick directories, replacing relations already in your target
+```
+
+Runs `dbt clone`, which copies models from another environment into your target: tables as
+zero-copy clones on Snowflake, Databricks and BigQuery, anything else as a view pointing at the
+source. Relations already in your target are left alone unless you add `--full-refresh`.
+`--threads N` runs more clone statements at once (they're independent).
+
+It needs that environment's `manifest.json`, found in this order:
+
+1. `--state=DIR` (relative to the project folder).
+2. The `DBT_STATE` environment variable.
+3. Folders in the project, up to three levels down, holding a `manifest.json`. One is used
+   straight away; with several, you pick (newest first). Packages, `logs`, hidden folders, your
+   own `target` folder and `target/baseline` are left out, since cloning from your own artifacts
+   would copy your relations onto themselves. `--state` pointing at them is refused for the same reason.
+
+The picker's "In state" column is each model's materialization in that manifest: a table or
+incremental is cloned, a view is copied as a view, ephemeral has nothing to clone, and `missing`
+(yellow) means it isn't in prod yet. With `--dir` it's how many of each directory's models are
+there. `l` lists the models with `dbt ls` first, as `run` does.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -387,6 +419,8 @@ Notes on individual commands:
 - `format.go` - picks become file paths, not selectors; one `dbt format` per path. `sqlPathList` and
   `pickPaths` are shared with lint
 - `lint.go` - the format picker, then lint; on violations offers `--fix` and re-lints
+- `clone.go` - the model picker plus an "In state" column read from the state `manifest.json`;
+  finds the state folder itself (`cloneState`) instead of using run's target / baseline prompt
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -432,13 +466,12 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone.
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
   to pick, so not wrapped yet. Could show a macro's description from its `macros:` YAML in the picker.
 - show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.
-- clone - model picker plus --state pointing at a prod manifest. Only for deferral/state users.
 - lint follow-up: a results summary (rule counts per file) needs a sample of `dbt lint --format json`
   output first.
 
@@ -452,7 +485,8 @@ Light or no wrapper:
 State mode next steps:
 - Done: target/baseline (saved from the prompt) and --state=DIR.
 - Maybe: fetching a prod manifest (e.g. from dbt Cloud) into a folder for --state=DIR.
-- --defer / --favor-state / clone: only useful once --state=DIR points at a prod manifest. Do clone first.
+- --defer / --favor-state: only useful once --state=DIR points at a prod manifest. clone now finds
+  prod manifests in the project (`findStateFolders`), which run / build could reuse for --defer.
 
 Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
 `dbtf` alias, and Sync-DbtVersion.ps1.

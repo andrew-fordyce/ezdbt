@@ -28,6 +28,7 @@ ezdbt clone     [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--
 ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt State enabled
 ezdbt show      [model | test | analysis | text-filter] [--limit N] [--target X]
 ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
+ezdbt clean     [--outside]
 ```
 
 - `run` - run the chosen models
@@ -47,6 +48,7 @@ ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
 - `clone` - clone the chosen models from another environment (usually prod) into your target (`dbt clone`)
 - `state-explain` - pick a node for the full `--verbose` breakdown of why dbt State ran, skipped or cloned it (`dbt state explain`, dbt v2)
 - `show` - preview the first rows of a chosen model, analysis, or test that failed in the last run (`dbt show`); on dbt v2, `--info` queries the dbt Information Schema instead
+- `clean` - see what `dbt clean` would delete and what goes with it (last run's results, the `--state` baseline, packages), then confirm; `k` keeps the baseline
 
 Every command also takes `--no-tip` and `--help`.
 
@@ -405,6 +407,34 @@ results, invocations, freshness, ...) and `column_lineage` are only filled in by
 `--generate-info-schema`. On dbt v1, `--info` is left out of `--help` and the tip, and stops
 with an error if used. Telling the two apart costs a `dbt --version` on every `ezdbt show`.
 
+### clean
+
+```bash
+ezdbt clean            # see what's in each clean-target, then confirm
+ezdbt clean --outside  # also delete clean-targets outside the project
+```
+
+`dbt clean` deletes every folder in `clean-targets` (in `dbt_project.yml`; without it, the target
+folder), so there's nothing to pick. Instead ezdbt shows each folder's size and file count, and
+lists what goes with it:
+
+- the last run's `run_results.json` (`retry`, `show`'s failed tests and `result:` selectors read it)
+- the `--state` baseline in `target/baseline`, and any other `manifest.json` folder `clone` could use
+- `target/manifest.json`, the generated docs site, the last freshness results
+- `logs/state` (`state-explain`) and installed packages (`dbt deps` needed again)
+
+`y` runs `dbt clean`; Enter or `q` quits, so a stray Enter never deletes anything. If the baseline
+would go, `k` moves it to `.ezdbt-baseline` in the project, runs `dbt clean`, then puts it back.
+
+A clean-target that looks like a mistake is shown in red, and you have to type `delete` to go
+ahead: one that holds the project itself (`.`), holds or sits inside `model-paths`, `seed-paths`,
+`macro-paths`, `snapshot-paths`, `test-paths` or `analysis-paths`, has files tracked by git, or is
+a drive root or your home folder.
+
+dbt only deletes clean-targets inside the project unless told otherwise, and the docs say it
+errors on the others. They're listed as skipped; `--outside` passes
+`--no-clean-project-files-only` (dbt v2) to delete them too, with the same checks.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -486,6 +516,9 @@ Notes on individual commands:
   from a fixed list of Information Schema views (`infoViews`). It reads `dbtMajorVersion` before
   defining its flags so `--info` can be hidden on v1: `flagsFor` leaves flags with no usage text
   out of `--help`
+- `clean.go` - no picker; `inspectCleanTargets` sizes each clean-target, matches it against known
+  artifacts (`cleanLosses`) and flags mistakes (project or source paths, `git ls-files`); `k` renames
+  `target/baseline` aside around `dbt clean`
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -535,7 +568,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`).
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks).
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
@@ -550,13 +583,15 @@ Still worth doing (picker):
 - state-explain follow-up: the `UNKNOWN` decision and "cloned" decision token names haven't been
   seen from a real run yet (only the docs' SKIP_EXECUTION/READY_TO_EXECUTE/UNKNOWN examples), so
   check `decisionColor` and the node-name derivation (especially for unit tests) against one.
+- clean follow-ups: `--no-clean-project-files-only` is documented for v2; check whether v1 accepts
+  it, and what plain `dbt clean` actually does with a clean-target outside the project (the docs
+  say it errors). With `ai_provider` set, `dbt clean` also removes the agent skills dbt installed,
+  which the preview doesn't list.
 
 Light or no wrapper:
-- clean - nothing to pick; only worth it to warn before losing run_results.json, generated docs or
-  the --state baseline in target/baseline.
 - deps, parse, init, help - nothing to choose; init is already interactive.
 - source beyond freshness, check (v2): niche.
-- dbt platform CLI (cancel, environment, invocation, login, reattach), system, wizard: skip.
+- dbt platform CLI (environment, invocation, login), system: skip.
 
 State mode next steps:
 - Done: target/baseline (saved from the prompt) and --state=DIR.
@@ -583,4 +618,5 @@ Everything else there is already Done or in the lists above; these are the ones 
   questions are in "Still worth doing" above (decision names, unit test selection).
 - **rpc, version** - rpc is the old dbt-rpc server and version is a `--version` flag, not a
   command with anything to pick: skip both, same as the rest of the skip list.
-- `wizard` has dropped off the v2 docs page; drop it from the skip list above next time it's edited.
+- `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're out of the skip
+  list above.

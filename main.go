@@ -18,6 +18,7 @@
 //	ezdbt state-explain [node | text-filter] [--log-file PATH] (dbt v2, needs dbt State enabled)
 //	ezdbt show    [model | test | analysis | text-filter] [--limit N] [--target X]
 //	ezdbt show --info [view | text-filter] [--limit N] (dbt v2)
+//	ezdbt clean   [--outside]
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -57,6 +58,7 @@ var commands = []command{
 	{"clone", "interactively choose dbt models and clone them from another environment (e.g. prod)", runClone},
 	{"state-explain", "see why dbt State ran, skipped or cloned each node in the last run (dbt v2)", runStateExplain},
 	{"show", "interactively choose a model, analysis or failed test and preview its rows", runShow},
+	{"clean", "see what dbt clean would delete (and what depends on it) before it does", runClean},
 }
 
 func usage(w io.Writer) {

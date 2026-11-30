@@ -12,6 +12,7 @@ ezdbt build     [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] 
 ezdbt compile   [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 ezdbt test      [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 ezdbt ls        [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
+ezdbt seed      [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 ezdbt snapshot  [snapshot | text-filter] [--target X] [--exclude X]
 ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 ezdbt retry
@@ -26,6 +27,7 @@ ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 - `compile` - compile the chosen models (render Jinja and resolve references) without running them
 - `test` - run the tests attached to the chosen models
 - `ls` - list the project's models, tests, seeds, snapshots and sources in one table, without running anything
+- `seed` - load the chosen seeds (CSV files) into the warehouse as tables
 - `snapshot` - take the chosen snapshots
 - `freshness` - check how fresh the chosen sources' data is (`dbt source freshness`), then summarise what needs attention
 - `retry` - show what errored, failed or was skipped in the last dbt command, then rerun just that (`dbt retry`, dbt 1.6+)
@@ -48,7 +50,7 @@ Put the binary somewhere on your PATH, then run it from anywhere inside a dbt pr
 ## Choosing what to act on
 
 The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share one picker; `ls`,
-`snapshot`, `freshness` and `debug` use the same pattern for their own lists.
+`seed`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
 |-----------------|--------|
@@ -72,7 +74,7 @@ At the picker prompt:
 - `q` - quit
 
 Then the dbt command is shown and you confirm: `y` (or Enter) runs it, `l` previews the selection
-with `dbt ls` (`run`, `build`, `compile`, `test`, `snapshot`), and `q` quits. dbt always runs from the project
+with `dbt ls` (`run`, `build`, `compile`, `test`, `seed`, `snapshot`), and `q` quits. dbt always runs from the project
 root, so ezdbt works from any subfolder.
 
 ## Commands in more detail
@@ -166,6 +168,22 @@ Runs `dbt ls --output json` and shows one table (type, name, path), grouped by t
 Unlike dbt's `--select`, the text filter is a plain substring match on any resource's name or path,
 so it finds the tests, sources and seeds for something as well as its models. With `-u` / `-d` the
 filter instead chooses the models to start from, and the list follows their lineage.
+
+### seed
+
+```bash
+ezdbt seed                       # pick from every seed
+ezdbt seed country_codes         # load that seed straight away
+ezdbt seed --dir --full-refresh  # pick seed folders and recreate their tables
+ezdbt seed --empty               # create the tables with their columns but no rows (dbt 1.12+)
+```
+
+Finds the `.csv` files under `seed-paths` (default `seeds`) and shows each one's row count and
+size. Seeds over 1 MB are shown in yellow: dbt's docs say seeds are for small reference data, and
+`state:modified` doesn't compare the contents of seeds that large. Use `--full-refresh` after
+changing a CSV's columns; a normal load keeps the table and replaces its rows. Afterwards it
+suggests `dbt run --select seed+`, since loading a seed doesn't rebuild the models that read from
+it. There's no `-u` / `-d`: seeds have no parents, and `dbt seed` only ever loads seeds.
 
 ### snapshot
 
@@ -294,6 +312,7 @@ one small method makes it easy to unit-test without running dbt.
 Notes on individual commands:
 
 - `ls.go` - parses `dbt ls --output json` line by line and text-filters every resource type itself
+- `seed.go` - finds `.csv` files in `seed-paths` itself and counts their rows with `encoding/csv`
 - `snapshot.go` - finds snapshots in `snapshot-paths` itself: `.sql` blocks and YAML with `relation:`
 - `freshness.go` - reads `sources:` YAML by hand; summarises `target/sources.json` afterwards
 - `retry.go` - no picker; reads `run_results.json` before and after `dbt retry`
@@ -343,10 +362,9 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, snapshot, freshness, retry, docs, debug, format.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, snapshot, freshness, retry, docs, debug, format.
 
 Still worth doing (picker):
-- seed - pick from the CSVs under seed-paths, filter by text, --full-refresh. A near-copy of run.go.
 - run-operation - list the macros in macros/ (`{% macro name(args) %}`), pick one, prompt for each
   argument, then build the --args YAML, which is easy to get wrong by hand.
 - show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.

@@ -5,6 +5,7 @@
 //	ezdbt compile [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [--target X] [--exclude X]
 //	ezdbt test    [model | text-filter] [--dir] [--state[=DIR]] [-u[=N]] [-d[=N]] [-x | --fail-fast] [--target X] [--exclude X]
 //	ezdbt ls      [model | text-filter] [-u[=N]] [-d[=N]] [--type T[,T]] [--target X] [--exclude X]
+//	ezdbt seed    [seed | text-filter] [--dir] [--full-refresh] [--empty] [--target X] [--exclude X]
 //	ezdbt snapshot [snapshot | text-filter] [--target X] [--exclude X]
 //	ezdbt freshness [source | text-filter] [--tables] [--target X] [--exclude X]
 //	ezdbt retry
@@ -38,6 +39,7 @@ var commands = []command{
 	{"compile", "interactively choose dbt models and compile them", runCompile},
 	{"test", "interactively choose dbt models and run their tests", runTest},
 	{"ls", "list the project's models, tests, seeds and sources, filtered by text or lineage", runLs},
+	{"seed", "interactively choose dbt seeds (CSVs) and load them", runSeed},
 	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
 	{"freshness", "interactively choose dbt sources and check how fresh their data is", runFreshness},
 	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},

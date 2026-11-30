@@ -15,6 +15,7 @@
 //	ezdbt format  [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 //	ezdbt lint    [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [--exclude-rules X] [--config PATH] [--jinja-render-mode M]
 //	ezdbt clone   [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--state DIR] [--full-refresh] [--threads N] [--target X] [--exclude X]
+//	ezdbt state-explain [node | text-filter] [--log-file PATH] (dbt v2, needs dbt State enabled)
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
@@ -52,6 +53,7 @@ var commands = []command{
 	{"format", "interactively choose dbt models and format their SQL (dbt v2)", runFormat},
 	{"lint", "interactively choose dbt models and lint their SQL, then offer fixes (dbt v2)", runLint},
 	{"clone", "interactively choose dbt models and clone them from another environment (e.g. prod)", runClone},
+	{"state-explain", "see why dbt State ran, skipped or cloned each node in the last run (dbt v2)", runStateExplain},
 }
 
 func usage(w io.Writer) {

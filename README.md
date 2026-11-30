@@ -25,6 +25,7 @@ ezdbt lint      [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [-
                 [--config PATH] [--jinja-render-mode symbolic|rendered|turbo]
 ezdbt clone     [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--state DIR]
                 [--full-refresh] [--threads N] [--target X] [--exclude X]
+ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt State enabled
 ```
 
 - `run` - run the chosen models
@@ -42,6 +43,7 @@ ezdbt clone     [model | text-filter] [--dir | --modified] [-u[=N]] [-d[=N]] [--
 - `format` - format the chosen models' SQL with your `.sqlfluff` layout rules (`dbt format`, dbt v2)
 - `lint` - lint the chosen models' SQL against your `.sqlfluff` rules, then offer to apply the auto-fixes (`dbt lint`, dbt v2)
 - `clone` - clone the chosen models from another environment (usually prod) into your target (`dbt clone`)
+- `state-explain` - pick a node for the full `--verbose` breakdown of why dbt State ran, skipped or cloned it (`dbt state explain`, dbt v2)
 
 Every command also takes `--no-tip` and `--help`.
 
@@ -347,6 +349,23 @@ incremental is cloned, a view is copied as a view, ephemeral has nothing to clon
 (yellow) means it isn't in prod yet. With `--dir` it's how many of each directory's models are
 there. `l` lists the models with `dbt ls` first, as `run` does.
 
+### state-explain
+
+```bash
+ezdbt state-explain                # pick a node from the decision summary for the --verbose detail
+ezdbt state-explain customers      # show that node's --verbose breakdown straight away
+ezdbt state-explain --log-file logs/state/responses_2026_08_25_11_00_15_667.jsonl   # an older run
+```
+
+Needs dbt v2 and dbt State enabled. Runs `dbt state explain` to get the one-line decision for every
+node from the last run (`READY_TO_EXECUTE`, `SKIP_EXECUTION`, cloned, or `UNKNOWN` if dbt State
+can't say), shown as a table, then lets you pick a node for the full `--verbose` step-by-step
+reasoning (table analysis, query analysis, data freshness) instead of scrolling through `--verbose`
+for the whole project. `a` picks the whole project, which also shows dbt's run configuration summary.
+
+With more than one saved run in `logs/state`, it first asks which to explain (Enter for the most
+recent, dbt's own default); `--log-file` skips that and goes straight to the one you name.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -421,6 +440,8 @@ Notes on individual commands:
 - `lint.go` - the format picker, then lint; on violations offers `--fix` and re-lints
 - `clone.go` - the model picker plus an "In state" column read from the state `manifest.json`;
   finds the state folder itself (`cloneState`) instead of using run's target / baseline prompt
+- `state_explain.go` - parses `dbt state explain`'s one-line-per-node summary (`parseStateExplain`),
+  then reruns `--verbose -s "names"` for the picked ones; `logs/state/*.jsonl` runs via `--log-file`
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -458,7 +479,9 @@ cd path\to\dbt\project
 A fake `dbt` can also write `target/run_results.json`, `target/sources.json` or
 `target/freshness.json` to test what `retry` and `freshness` do with dbt's results. For
 `freshness`, it also has to answer `dbt --version`: print `dbt 2.0.1` to test the v2 path (and
-for `format` and `lint`, which otherwise warn that they can't tell the version).
+for `format` and `lint`, which otherwise warn that they can't tell the version). `state-explain`
+needs the same, plus `dbt state explain` lines on stdout to parse (`SKIP_EXECUTION node - reason`),
+and `logs/state/*.jsonl` files to test the multiple-runs picker.
 
 ## notes for me
 
@@ -466,7 +489,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain.
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
@@ -474,6 +497,9 @@ Still worth doing (picker):
 - show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.
 - lint follow-up: a results summary (rule counts per file) needs a sample of `dbt lint --format json`
   output first.
+- state-explain follow-up: the `UNKNOWN` decision and "cloned" decision token names haven't been
+  seen from a real run yet (only the docs' SKIP_EXECUTION/READY_TO_EXECUTE/UNKNOWN examples), so
+  check `decisionColor` and the node-name derivation (especially for unit tests) against one.
 
 Light or no wrapper:
 - clean - nothing to pick; only worth it to warn before losing run_results.json, generated docs or
@@ -502,10 +528,9 @@ Everything else there is already Done or in the lists above; these are the ones 
   isn't offered (`--type` covers it), and the v2 `freshness.json` statuses other than
   pass/warn/error haven't been seen from a real run yet, so check the summary against one.
   `format` and `lint` now check `dbtMajorVersion` first (`requireDbtV2`) and stop on v1.
-- **state explain (v2 only, needs dbt State on)** - not covered at all yet. Shows why dbt State
-  ran, skipped or cloned each node in the last run. Fits a picker: choose a run from
-  `logs/state/*.jsonl` (`--log-file`), choose a node (`-s`), offer `--verbose` for the full
-  reasoning. Pairs with the existing `--state` work; only worth it for dbt State users.
+- **state explain (v2 only, needs dbt State on)** - done: picks a node from the decision summary
+  for the full `--verbose` breakdown, with a `logs/state/*.jsonl` picker for an older run. Open
+  questions are in "Still worth doing" above (decision names, unit test selection).
 - **rpc, version** - rpc is the old dbt-rpc server and version is a `--version` flag, not a
   command with anything to pick: skip both, same as the rest of the skip list.
 - `wizard` has dropped off the v2 docs page; drop it from the skip list above next time it's edited.

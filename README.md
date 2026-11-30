@@ -29,7 +29,7 @@ ezdbt state-explain [node | text-filter] [--log-file PATH]  # dbt v2, needs dbt 
 ezdbt show      [model | test | analysis | text-filter] [--limit N] [--target X]
 ezdbt show --info [view | text-filter] [--limit N]  # dbt v2
 ezdbt clean     [--outside]
-ezdbt deps | parse | check | init | system | environment | invocation | login | version
+ezdbt deps | parse | check | init | system | environment | invocation | login | version | source
                 # passed through to dbt as-is (project detection + a tip, nothing to pick)
 ```
 
@@ -51,10 +51,12 @@ ezdbt deps | parse | check | init | system | environment | invocation | login | 
 - `state-explain` - pick a node for the full `--verbose` breakdown of why dbt State ran, skipped or cloned it (`dbt state explain`, dbt v2)
 - `show` - preview the first rows of a chosen model, analysis, or test that failed in the last run (`dbt show`); on dbt v2, `--info` queries the dbt Information Schema instead
 - `clean` - see what `dbt clean` would delete and what goes with it (last run's results, the `--state` baseline, packages), then confirm; `k` keeps the baseline
-- `deps`, `parse`, `check`, `init`, `system`, `environment`, `invocation`, `login`, `version` - nothing to pick, so these just run with project detection and a tip; see [Passthrough commands](#passthrough-commands)
+- `deps`, `parse`, `check`, `init`, `system`, `environment`, `invocation`, `login`, `version`, `source` - nothing to pick, so these just run with project detection and a tip; see [Passthrough commands](#passthrough-commands)
 
-Every command also takes `--no-tip` and `--help`. Any dbt command not listed above (e.g. `source`,
-or a future dbt command) is passed through to dbt the same way, with no tip and no project detection.
+Every command also takes `--no-tip` and `--help`. dbt's own spellings work too: `list` (`ls`),
+`fmt` (`format`), `env` (`environment`) and `state explain` (`state-explain`). Any dbt command not
+listed above (e.g. a future dbt command) is passed through to dbt the same way, with no tip and no
+project detection.
 
 ## Install
 
@@ -451,6 +453,7 @@ ezdbt environment   # dbt environment (dbt platform CLI)
 ezdbt invocation    # dbt invocation (dbt platform CLI)
 ezdbt login         # dbt login (dbt platform CLI)
 ezdbt version       # dbt --version
+ezdbt source ...    # dbt source (source freshness has a picker: ezdbt freshness)
 ```
 
 These have nothing to pick - no model, node or target to choose - and nothing destructive enough
@@ -464,8 +467,8 @@ folder instead of looking for one.
 `dbt rpc` isn't passed through: it's the old long-running RPC server, retired well before dbt v2,
 so `ezdbt rpc` just explains that instead of trying to run it.
 
-Any dbt command not in this list - a newer dbt command ezdbt hasn't added an explainer for, or
-`source` (beyond `freshness`, see above) - is passed through the same way, minus the explanation
+Any dbt command not in this list - a newer dbt command ezdbt hasn't added an explainer for - is
+passed through the same way, minus the explanation
 and the project detection: `ezdbt <command> [args...]` runs `dbt <command> [args...]` from wherever
 you are, same as typing `dbt` yourself. A typo gets dbt's own "no such command" error rather than
 ezdbt's.
@@ -558,7 +561,8 @@ Notes on individual commands:
   args and whether the command needs a project), `passthroughArgs` builds the dbt command line and
   separates out `--no-tip` without a `flag.FlagSet` (so dbt's own flags for these commands need no
   ezdbt change); `main.go` falls back to it for any command not registered, so new dbt commands
-  work straight away
+  work straight away. `resolveAlias` in `main.go` maps dbt's spellings (`list`, `fmt`, `env`,
+  `state explain`) to ezdbt's commands first
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -608,7 +612,7 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks), deps/parse/check/init/system/environment/invocation/login/version (passthrough, plus any unlisted dbt command).
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint, clone, state-explain, show (with v2 `--info`), clean (preview and safety checks), deps/parse/check/init/system/environment/invocation/login/version/source (passthrough, plus any unlisted dbt command), dbt's aliases (list, fmt, env, state explain).
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
@@ -633,7 +637,7 @@ Still worth doing (picker):
 
 Light or no wrapper:
 - help - nothing to choose, built into the flag parsing.
-- source beyond freshness: niche (`source freshness` is covered by `freshness`).
+- source beyond freshness: passed through with a tip; `source freshness` has the `freshness` picker.
 - rpc: retired; `ezdbt rpc` explains that instead of passing it through.
 
 State mode next steps:
@@ -662,7 +666,7 @@ Everything else there is already Done or in the lists above; these are the ones 
 - **rpc, version** - done differently: version is passed through as `dbt --version` (nothing to
   pick, so no explainer file of its own); rpc is the old dbt-rpc server, retired before v2, so
   `ezdbt rpc` explains that instead of running it.
-- **deps, parse, check, init, system, environment, invocation, login** - done: passed through with
+- **deps, parse, check, init, system, environment, invocation, login, source** - done: passed through with
   a one-line tip and project detection (or none, for the ones that aren't project-specific); see
   "Passthrough commands" above.
 - `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're out of the skip

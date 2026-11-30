@@ -19,15 +19,17 @@
 //	ezdbt show    [model | test | analysis | text-filter] [--limit N] [--target X]
 //	ezdbt show --info [view | text-filter] [--limit N] (dbt v2)
 //	ezdbt clean   [--outside]
-//	ezdbt deps | parse | check | init | system | environment | invocation | login | version
+//	ezdbt deps | parse | check | init | system | environment | invocation | login | version | source
 //	                                                        (passed through to dbt as-is; --help works too)
+//
+// dbt's own spellings work too: list (ls), fmt (format), env (environment), state explain (state-explain).
 //
 // An exact model name selects that model straight away; any other text filters the picker list by
 // model name or path. --dir picks directories (path: selectors) instead of single models.
 // --state picks dbt's state: and result: selectors instead, comparing with target/, a saved target/baseline, or --state=DIR.
 // -u / -d add upstream parents / downstream children (dbt's + operator), optionally N generations.
 //
-// Every command also accepts --no-tip. Any other dbt command (e.g. source) is passed through too.
+// Every command also accepts --no-tip. Any other dbt command is passed through too.
 package main
 
 import (
@@ -70,7 +72,22 @@ var commands = []command{
 	{"invocation", "list active dbt invocations (dbt platform CLI)", passthroughRunner("invocation")},
 	{"login", "sign in to dbt platform (dbt platform CLI)", passthroughRunner("login")},
 	{"version", "show the installed dbt version", passthroughRunner("version")},
+	{"source", "work with sources (source freshness has a picker: ezdbt freshness)", passthroughRunner("source")},
 	{"rpc", "(retired) explain why ezdbt doesn't pass this through", runRpc},
+}
+
+// aliases are dbt's own spellings of commands ezdbt has under another name.
+var aliases = map[string]string{"list": "ls", "fmt": "format", "env": "environment"}
+
+// resolveAlias rewrites dbt's spellings (list, fmt, env, "state explain") to ezdbt's commands.
+func resolveAlias(args []string) []string {
+	if len(args) >= 2 && args[0] == "state" && args[1] == "explain" {
+		return append([]string{"state-explain"}, args[2:]...)
+	}
+	if name, ok := aliases[args[0]]; ok {
+		return append([]string{name}, args[1:]...)
+	}
+	return args
 }
 
 func usage(w io.Writer) {
@@ -91,6 +108,7 @@ func main() {
 		usage(os.Stdout)
 		return
 	}
+	args = resolveAlias(args)
 
 	for _, c := range commands {
 		if c.name == args[0] {

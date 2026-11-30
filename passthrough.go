@@ -35,6 +35,11 @@ var passthroughs = map[string]passthroughSpec{
 		v2Only:      true,
 		needProject: true,
 	},
+	"source": {
+		dbtArgs:     []string{"source"},
+		tip:         "dbt source works with your project's sources; its main subcommand, source freshness, has a picker in ezdbt freshness. Anything else here runs from the project root.",
+		needProject: true,
+	},
 	"init": {
 		dbtArgs: []string{"init"},
 		tip:     "dbt init scaffolds a new dbt project (or a profile for an existing one) and asks its own questions, so this runs from the current folder rather than looking for an existing project.",

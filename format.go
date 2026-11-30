@@ -83,75 +83,17 @@ func runFormat(args []string) int {
 	cwd, _ := os.Getwd()
 	inProjectRoot := samePath(cwd, projectDir)
 
-	all, err := findDbtFiles(projectDir)
-	if err != nil {
-		fail("Error: could not read dbt models. Aborting.", err.Error())
-	}
-	var files []dbtFile
-	for _, f := range all {
-		if strings.HasSuffix(f.Name, ".sql") {
-			files = append(files, f)
-		}
-	}
-	if len(files) == 0 {
-		fail("Error: no .sql model files found in the project. Aborting.")
-	}
-	// format takes paths, not dbt selectors
-	list := listModels(files, *dirs)
-	for i := range list.items {
-		if *dirs {
-			list.items[i].selector = strings.TrimPrefix(list.items[i].selector, "path:")
-		} else {
-			list.items[i].selector = files[i].Path
-		}
-	}
+	requireDbtV2("format")
 
-	// an exact name formats straight away; any other text narrows the list to pick from
-	chosen := false
-	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
-			req.paths, chosen = []string{it.selector}, true
-		} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
-			fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
-				"Check the spelling, or run without a filter to see everything.")
-		}
+	verb := "format"
+	if req.check {
+		verb = "check"
 	}
-
-	if !chosen {
-		if len(list.items) > 100 {
-			say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(list.items), list.plural))
-		}
-		table("Available "+list.plural, list.headers, list.rows(), true)
-		fmt.Println()
-		say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, 'a' for all, or 'q' to quit.")
-		say("DarkGray", "Example: 1 3-5 ^4")
-		fmt.Println()
-		verb := "format"
-		if req.check {
-			verb = "check"
-		}
-		line, got := prompt("Select " + list.plural + " to " + verb + " by ID")
-		answer := strings.TrimSpace(line)
-		if !got || strings.EqualFold(answer, "q") {
-			say("DarkGray", "Quit.")
-			return 0
-		}
-		// 'a' with no text filter is the whole project: one run over every SQL file, not one per model
-		if !strings.EqualFold(answer, "a") || len(pos) > 0 {
-			ids, reason := resolveSelection(expandAllSelection(line, len(list.items)), len(list.items))
-			if reason != "" {
-				say("Red", "Error: "+reason)
-				return 1
-			}
-			if len(ids) == 0 {
-				say("DarkGray", "Nothing selected.")
-				return 0
-			}
-			for _, id := range ids {
-				req.paths = append(req.paths, list.items[id-1].selector)
-			}
-		}
+	paths, picked, code := pickPaths(sqlPathList(projectDir, *dirs), pos, verb)
+	if !picked {
+		return code
 	}
+	req.paths = paths
 
 	fmt.Println()
 	say("DarkGray", "Command to execute:")
@@ -217,6 +159,80 @@ func runFormat(args []string) int {
 	}
 	say("Green", "Formatted. Review the changes with: git diff")
 	return 0
+}
+
+// sqlPathList is the picker list for the commands that take SQL file paths rather than dbt
+// selectors (format, lint): every .sql model file, or with dirs every directory of them.
+func sqlPathList(projectDir string, dirs bool) modelList {
+	all, err := findDbtFiles(projectDir)
+	if err != nil {
+		fail("Error: could not read dbt models. Aborting.", err.Error())
+	}
+	var files []dbtFile
+	for _, f := range all {
+		if strings.HasSuffix(f.Name, ".sql") {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		fail("Error: no .sql model files found in the project. Aborting.")
+	}
+	list := listModels(files, dirs)
+	for i := range list.items {
+		if dirs {
+			list.items[i].selector = strings.TrimPrefix(list.items[i].selector, "path:")
+		} else {
+			list.items[i].selector = files[i].Path
+		}
+	}
+	return list
+}
+
+// pickPaths chooses from list: an exact name in pos straight away, otherwise from a table, which
+// any other text in pos narrows first. paths is nil for the whole project ('a' with no filter: one
+// run over every SQL file, not one per model). picked is false when the person quit, nothing was
+// chosen or the input was wrong; code is then the exit code to return.
+func pickPaths(list modelList, pos []string, verb string) (paths []string, picked bool, code int) {
+	if len(pos) == 1 {
+		if it, found := exactItem(list.items, pos[0]); found {
+			return []string{it.selector}, true, 0
+		}
+		if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+			fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
+				"Check the spelling, or run without a filter to see everything.")
+		}
+	}
+
+	if len(list.items) > 100 {
+		say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(list.items), list.plural))
+	}
+	table("Available "+list.plural, list.headers, list.rows(), true)
+	fmt.Println()
+	say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, 'a' for all, or 'q' to quit.")
+	say("DarkGray", "Example: 1 3-5 ^4")
+	fmt.Println()
+	line, got := prompt("Select " + list.plural + " to " + verb + " by ID")
+	answer := strings.TrimSpace(line)
+	if !got || strings.EqualFold(answer, "q") {
+		say("DarkGray", "Quit.")
+		return nil, false, 0
+	}
+	if strings.EqualFold(answer, "a") && len(pos) == 0 {
+		return nil, true, 0
+	}
+	ids, reason := resolveSelection(expandAllSelection(line, len(list.items)), len(list.items))
+	if reason != "" {
+		say("Red", "Error: "+reason)
+		return nil, false, 1
+	}
+	if len(ids) == 0 {
+		say("DarkGray", "Nothing selected.")
+		return nil, false, 0
+	}
+	for _, id := range ids {
+		paths = append(paths, list.items[id-1].selector)
+	}
+	return paths, true, 0
 }
 
 // showFormatCommands prints the dbt format commands for req, shortening a long list.

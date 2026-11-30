@@ -21,6 +21,8 @@ ezdbt docs      [model | text-filter] [--dir] [-u[=N]] [-d[=N]] [--empty-catalog
                 [--serve-only | --no-serve] [--port N] [--no-browser] [--target X] [--exclude X]
 ezdbt debug     [target | text-filter] [--connection]
 ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
+ezdbt lint      [model | text-filter] [--dir] [--changed] [--fix] [--rules X] [--exclude-rules X]
+                [--config PATH] [--jinja-render-mode symbolic|rendered|turbo]
 ```
 
 - `run` - run the chosen models
@@ -36,6 +38,7 @@ ezdbt format    [model | text-filter] [--dir] [--check] [-l KEY=VALUE]...
 - `docs` - generate the docs site with catalog queries for just the chosen models, then serve it
 - `debug` - choose a profile target, see its settings and any unset env vars, then check it (`dbt debug`)
 - `format` - format the chosen models' SQL with your `.sqlfluff` layout rules (`dbt format`, dbt v2)
+- `lint` - lint the chosen models' SQL against your `.sqlfluff` rules, then offer to apply the auto-fixes (`dbt lint`, dbt v2)
 
 Every command also takes `--no-tip` and `--help`.
 
@@ -51,7 +54,7 @@ Put the binary somewhere on your PATH, then run it from anywhere inside a dbt pr
 
 ## Choosing what to act on
 
-The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`) share one picker; `ls`,
+The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`) share one picker; `ls`,
 `seed`, `run-operation`, `snapshot`, `freshness` and `debug` use the same pattern for their own lists.
 
 | Argument / flag | Effect |
@@ -293,6 +296,25 @@ Runs `dbt format` (dbt v2) on the picked files or directories, one run per path.
 `c` checks first with `dbt format --check`, lists the files that need formatting, then formats just
 those. Files are rewritten in place, so review the result with `git diff`.
 
+### lint
+
+```bash
+ezdbt lint                    # pick models ('a' for every SQL file in the project)
+ezdbt lint --dir              # pick directories
+ezdbt lint --changed          # lint the files changed in your git working tree; no picker
+ezdbt lint --fix              # lint and apply the auto-fixes (asks first)
+ezdbt lint --rules CP01,RF03  # only these rules this run (--exclude-rules to skip some)
+```
+
+Runs `dbt lint` (dbt v2) on the picked files or directories, one run per path. It reads the
+`.sqlfluff` rules and never connects to the warehouse, so it runs without asking. If anything fails,
+it lists the paths with violations and offers `f` to run `dbt lint --fix` on just those, then
+lints them again to show what the fixes didn't cover (some rules can't be auto-fixed). Review the
+fixes with `git diff`. `--format json` / `github-annotation` aren't offered; they're for CI.
+
+`format` and `lint` check `dbt --version` first and stop on dbt v1. If they can't tell the
+version (e.g. the dbt platform CLI), they warn and let dbt try.
+
 ## Project detection
 
 ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
@@ -362,7 +384,9 @@ Notes on individual commands:
 - `retry.go` - no picker; reads `run_results.json` before and after `dbt retry`
 - `docs.go` - 'a' leaves `--select` off; serves until Ctrl+C, which it catches to exit cleanly
 - `debug.go` - target picker; reads the project's profile from profiles.yml by hand and fills in `env_var()`
-- `format.go` - picks become file paths, not selectors; one `dbt format` per path
+- `format.go` - picks become file paths, not selectors; one `dbt format` per path. `sqlPathList` and
+  `pickPaths` are shared with lint
+- `lint.go` - the format picker, then lint; on violations offers `--fix` and re-lints
 
 YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
 shapes dbt projects actually use and test them against real files.
@@ -399,7 +423,8 @@ cd path\to\dbt\project
 
 A fake `dbt` can also write `target/run_results.json`, `target/sources.json` or
 `target/freshness.json` to test what `retry` and `freshness` do with dbt's results. For
-`freshness`, it also has to answer `dbt --version`: print `dbt 2.0.1` to test the v2 path.
+`freshness`, it also has to answer `dbt --version`: print `dbt 2.0.1` to test the v2 path (and
+for `format` and `lint`, which otherwise warn that they can't tell the version).
 
 ## notes for me
 
@@ -407,15 +432,15 @@ The commands that benefit most are the ones that choose specific things to act o
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
 commands in the official dbt spec.
 
-Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format.
+Done: run, build, compile, test (all with --state, state: and result:), ls, seed, run-operation, snapshot, freshness (v2 `dbt freshness` with models, v1 fallback), retry, docs, debug, format, lint.
 
 Still worth doing (picker):
 - run-operation follow-ups: `--sql` (dbt 1.12+) runs a SQL / Jinja string without a macro; nothing
   to pick, so not wrapped yet. Could show a macro's description from its `macros:` YAML in the picker.
 - show - pick one model, --limit N. Skipped for now: it runs the query, so just look in Snowflake.
 - clone - model picker plus --state pointing at a prod manifest. Only for deferral/state users.
-- lint (v2 only) - like format, plus `--changed`, then offer `--fix` and re-lint. A results summary
-  needs a sample of `dbt lint --format json` output first.
+- lint follow-up: a results summary (rule counts per file) needs a sample of `dbt lint --format json`
+  output first.
 
 Light or no wrapper:
 - clean - nothing to pick; only worth it to warn before losing run_results.json, generated docs or
@@ -442,7 +467,7 @@ Everything else there is already Done or in the lists above; these are the ones 
   afterwards, falling back to `dbt source freshness` on v1. Still open: `--exclude-resource-type`
   isn't offered (`--type` covers it), and the v2 `freshness.json` statuses other than
   pass/warn/error haven't been seen from a real run yet, so check the summary against one.
-  Possibly use `dbtMajorVersion` in `format` too, to say "needs v2" before running instead of after.
+  `format` and `lint` now check `dbtMajorVersion` first (`requireDbtV2`) and stop on v1.
 - **state explain (v2 only, needs dbt State on)** - not covered at all yet. Shows why dbt State
   ran, skipped or cloned each node in the last run. Fits a picker: choose a run from
   `logs/state/*.jsonl` (`--log-file`), choose a node (`-s`), offer `--verbose` for the full

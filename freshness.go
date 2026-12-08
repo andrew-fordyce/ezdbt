@@ -269,7 +269,7 @@ func parseFreshnessModels(out string) (models []freshnessModel, listed, configs 
 				} `json:"freshness"`
 			} `json:"config"`
 		}
-		text, ok := lsJSON(line)
+		text, ok := listJSON(line)
 		if !ok || json.Unmarshal([]byte(text), &n) != nil || n.Type != "model" || n.Name == "" {
 			other = append(other, line)
 			continue
@@ -397,7 +397,7 @@ func runFreshness(args []string) int {
 	}
 
 	var items []pickItem
-	typeCell := func(t string) cell { return cell{text: t, color: lsTypeColor[t]} }
+	typeCell := func(t string) cell { return cell{text: t, color: listTypeColor[t]} }
 
 	// one row per source, or with --tables one row per source table
 	if wantSources {

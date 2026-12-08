@@ -132,7 +132,7 @@ func showList(tests []pickItem, models, analyses []dbtFile) []pickItem {
 				selector: f.Model,
 				search:   f.Model + " " + f.Path,
 				kind:     kind,
-				cells:    []cell{{text: kind, color: lsTypeColor[kind]}, {text: f.Model}, {text: f.Directory, color: "DarkGray"}},
+				cells:    []cell{{text: kind, color: listTypeColor[kind]}, {text: f.Model}, {text: f.Directory, color: "DarkGray"}},
 			})
 		}
 	}

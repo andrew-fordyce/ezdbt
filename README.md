@@ -4,6 +4,9 @@ Friendly, interactive wrappers around dbt. A Go port of the dbt helpers in my No
 PowerShell module, built the same way as ezgit: each command lets you pick what to act
 on from a table, shows the exact dbt command, and asks before running it.
 
+In a very early draft state, i'm not sure that i'd recommend using it unless you want to 
+help me find all the bugs.
+
 ## Commands
 
 ```

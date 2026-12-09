@@ -591,12 +591,20 @@ go build -o ezdbt .
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ezdbt.exe .
 ```
 
-For a release, stamp the version so `ezdbt --version` reports it (`go install ...@v1.0.0` builds
+For a local build that reports a version, stamp it so `ezdbt --version` shows it (`go install ...@v1.0.0` builds
 get it from the module version automatically):
 
 ```bash
-git tag v1.0.0
 go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags)" -o ezdbt .
+```
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, then publishes a GitHub
+release with one archive per platform (`ezdbt-<version>-<os>-<arch>.zip` on Windows, `.tar.gz`
+elsewhere) holding just the `ezdbt`/`ezdbt.exe` binary, plus `checksums.txt`:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 CI (`.github/workflows/ci.yml`) runs the tests and builds for Linux and Windows on every push to

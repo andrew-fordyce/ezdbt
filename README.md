@@ -658,8 +658,51 @@ State mode next steps:
 - --defer / --favor-state: only useful once --state=DIR points at a prod manifest. clone now finds
   prod manifests in the project (`findStateFolders`), which run / build could reuse for --defer.
 
-Not yet ported from Start-Dbt.ps1: showing which models have recent git changes, the dbt Fusion
-`dbtf` alias, and Sync-DbtVersion.ps1.
+## Start-Dbt parity (to do)
+
+Compared with NonsenseScripts' current `Start-Dbt.ps1` (`dbtrun`) and its former standalone
+`Start-DbtState.ps1` (`dbtrunstate`, since merged into `dbtrun -State`). ezdbt already has the
+safer state implementation: a saved baseline, `--state=DIR`, an optional `run_results.json`, and
+the additional `result:pass` selector. The remaining useful picker behaviour is:
+
+### Priority 0: picker and selector parity
+
+- [ ] Extend the ID-selection grammar with per-selection dbt graph operators: `+1`, `1+`, `1++`,
+  `+1-3`, `^1+` and `^+1`. Keep `-u` / `-d` as convenient global lineage flags.
+- [ ] Preserve `^` selections as dbt `--exclude` selectors (including their graph operators),
+  rather than only subtracting those IDs from the selected rows.
+- [ ] Add one persistent interactive loop shared by run, build and compile. Let `r`, `b` and `c`
+  switch the dbt command without restarting and retain the current filter, scope and selections.
+- [ ] Allow the picker to switch among individual model/file (`f`), directory (`d`) and top-level
+  model-folder (`m`) scopes. `--dir` currently provides only the second of those alternatives.
+- [ ] Let `s` switch from node selection to state selection and `n` switch back, retaining the
+  command, filter and scope.
+- [ ] Let `t` replace or clear the text filter and redraw the table. Offer filter/scope/state
+  switches when a filter has no matches or produces more than 100 rows.
+- [ ] Add a confirmation option to return to the picker with its context intact. Continue allowing
+  repeated `dbt ls` previews before execution.
+
+### Priority 1: useful interactive defaults
+
+- [ ] In state mode, make Enter use command-aware defaults: run selects errors, skipped, modified
+  and new; build also selects failed tests; compile selects modified and new.
+- [ ] Accept raw state selectors alongside table IDs, including graph operators and exclusions,
+  e.g. `result:error+ ^state:unmodified`.
+- [ ] Highlight the most recently changed rows and make them the Enter default. Prefer the latest
+  Git commit time and fall back to the file modification time when Git history is unavailable.
+- [ ] Support `*` and `?` wildcards in text filters as well as the current substring matching.
+- [ ] Show the ages of state `manifest.json` and `run_results.json`, warning when they may be stale.
+- [ ] Revisit the exact-model fast path: an exact positional name currently skips the table, so
+  decide how it should expose command, scope and state switches without losing the quick path.
+
+### Priority 2: lower-priority parity
+
+- [ ] Offer dbt Fusion execution and listing when available (`dbtf` in NonsenseScripts).
+- [ ] Split very large selector sets before they exceed Windows' command-line limit.
+- [ ] Add explicit project/profile directory flags, downward project discovery, and a picker when
+  several projects are found at the same depth.
+- [ ] Add shell completion that understands the selected file/directory/model scope.
+- [ ] Port `Sync-DbtVersion.ps1` behaviour if it still provides value beyond `ezdbt version`.
 
 ## v2 gaps found against docs.getdbt.com (to do)
 

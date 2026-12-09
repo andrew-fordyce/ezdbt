@@ -146,7 +146,7 @@ func dirItems(files []dbtFile) []pickItem {
 
 // exactItem finds the item whose name is exactly arg (ignoring case and a trailing slash).
 func exactItem(items []pickItem, arg string) (pickItem, bool) {
-	arg = strings.TrimRight(filepath.ToSlash(arg), "/")
+	arg = strings.TrimRight(strings.ReplaceAll(filepath.ToSlash(arg), `\`, "/"), "/")
 	for _, it := range items {
 		if strings.EqualFold(it.name, arg) {
 			return it, true
@@ -157,7 +157,7 @@ func exactItem(items []pickItem, arg string) (pickItem, bool) {
 
 // filterItems keeps the items whose search text contains filter (ignoring case).
 func filterItems(items []pickItem, filter string) []pickItem {
-	filter = strings.ToLower(filepath.ToSlash(filter))
+	filter = strings.ToLower(strings.ReplaceAll(filepath.ToSlash(filter), `\`, "/"))
 	var kept []pickItem
 	for _, it := range items {
 		if strings.Contains(strings.ToLower(it.search), filter) {

@@ -73,10 +73,10 @@ func decisionColor(decision string) string {
 	switch {
 	case strings.Contains(decision, "SKIP"):
 		return "DarkGray"
-	case strings.Contains(decision, "READY") || strings.Contains(decision, "EXECUT"):
-		return "Cyan"
 	case strings.Contains(decision, "CLONE"):
 		return "Magenta"
+	case strings.Contains(decision, "READY") || strings.Contains(decision, "EXECUT"):
+		return "Cyan"
 	case strings.Contains(decision, "UNKNOWN"):
 		return "Yellow"
 	}

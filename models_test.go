@@ -103,6 +103,9 @@ func TestExactAndFilterItems(t *testing.T) {
 	if got := filterItems(modelItems(files), "staging"); len(got) != 2 {
 		t.Errorf("filterItems by path matched %d, want 2", len(got))
 	}
+	if got := filterItems(modelItems(files), `models\staging`); len(got) != 2 {
+		t.Errorf("filterItems by Windows path matched %d, want 2", len(got))
+	}
 	dirs := dirItems(files)
 	if it, ok := exactItem(dirs, `models\marts\`); !ok || it.selector != "path:models/marts" {
 		t.Errorf("exactItem dir = %+v, %v", it, ok)

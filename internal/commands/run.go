@@ -25,21 +25,28 @@ import (
 // runRequest is one `dbt run`: what was chosen and the options that go with it.
 type runRequest struct {
 	selectors   []string // model names, path:dir with --dir, or state: selectors with --state
+	excludes    []string // dbt selectors to exclude (from ^ID or --exclude)
 	up, down    depth
-	exclude     string
 	target      string
 	state       string // the --state folder
 	fullRefresh bool
 }
 
+func appendSelectionFlags(args, selectors, excludes []string, up, down depth) []string {
+	for _, sel := range selectors {
+		args = append(args, "--select", withLineage([]string{sel}, up, down))
+	}
+	for _, exc := range excludes {
+		args = append(args, "--exclude", exc)
+	}
+	return args
+}
+
 // args is the dbt run command line.
 func (r runRequest) args() []string {
-	args := []string{"run", "--select", withLineage(r.selectors, r.up, r.down)}
+	args := appendSelectionFlags([]string{"run"}, r.selectors, r.excludes, r.up, r.down)
 	if r.state != "" {
 		args = append(args, "--state", r.state)
-	}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
 	}
 	if r.target != "" {
 		args = append(args, "--target", r.target)
@@ -52,12 +59,10 @@ func (r runRequest) args() []string {
 
 // listArgs is the 'l' preview: dbt ls for the same selection, listing the models that would run.
 func (r runRequest) listArgs() []string {
-	args := []string{"ls", "--select", withLineage(r.selectors, r.up, r.down), "--resource-type", "model"}
+	args := appendSelectionFlags([]string{"ls"}, r.selectors, r.excludes, r.up, r.down)
+	args = append(args, "--resource-type", "model")
 	if r.state != "" {
 		args = append(args, "--state", r.state)
-	}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
 	}
 	if r.target != "" {
 		args = append(args, "--target", r.target)
@@ -76,11 +81,12 @@ func RunRun(args []string) int {
 	fs.Var(&req.down, "d", "also run downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "rebuild incremental models from scratch")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to use instead of the default")
-	fs.StringVar(&req.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
 		return code
 	}
+	var cliExclude string
+	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	preflight()
 	showTip(*o, "Running a model builds it in the warehouse (as a view, table or incremental update). It does\n"+
 		"not run tests: use ezdbt test afterwards, or ezdbt build to do both in one go.")
@@ -144,17 +150,22 @@ func RunRun(args []string) int {
 			ui.Say("DarkGray", "Quit.")
 			return 0
 		}
-		ids, reason := ui.ResolveSelection(ui.ExpandAllSelection(line, len(list.items)), len(list.items))
+		selected, excluded, reason := ui.ResolveSelectionNew(ui.ExpandAllSelection(line, len(list.items)), len(list.items))
 		if reason != "" {
 			ui.Say("Red", "Error: "+reason)
 			return 1
 		}
-		if len(ids) == 0 {
+		if len(selected) == 0 {
 			ui.Say("DarkGray", "Nothing selected.")
 			return 0
 		}
-		for _, id := range ids {
-			req.selectors = append(req.selectors, list.items[id-1].selector)
+		for _, sel := range selected {
+			model := list.items[sel.Id-1].selector
+			req.selectors = append(req.selectors, sel.Prefix+model+sel.Suffix)
+		}
+		for _, exc := range excluded {
+			model := list.items[exc.Id-1].selector
+			req.excludes = append(req.excludes, exc.Prefix+model+exc.Suffix)
 		}
 	}
 

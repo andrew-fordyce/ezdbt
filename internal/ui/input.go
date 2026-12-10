@@ -124,15 +124,15 @@ func ExpandAllSelection(input string, limit int) string {
 }
 
 type SelectString struct {
-	id     int
-	prefix string
-	suffix string
+	Id     int
+	Prefix string
+	Suffix string
 }
 
 type ExcludeString struct {
-	id     int
-	prefix string
-	suffix string
+	Id     int
+	Prefix string
+	Suffix string
 }
 
 // ResolveSelectionNew turns text like "1-3 @5 ^2+" into a sorted, de-duplicated list of IDs, where a
@@ -226,8 +226,8 @@ func ResolveSelectionNew(input string, limit int) (Select []SelectString, Exclud
 			continue
 		}
 		excludedIds[item.id] = true
-		entry := ExcludeString{id: item.id, prefix: item.prefix, suffix: item.suffix}
-		key := SelectString{ id: entry.id, prefix: entry.prefix, suffix: item.suffix }
+		entry := ExcludeString{Id: item.id, Prefix: item.prefix, Suffix: item.suffix}
+		key := SelectString{ Id: entry.Id, Prefix: entry.Prefix, Suffix: item.suffix }
 		if !seenExclude[key] {
 			seenExclude[key] = true
 			Exclude = append(Exclude, entry)
@@ -239,15 +239,15 @@ func ResolveSelectionNew(input string, limit int) (Select []SelectString, Exclud
 		if item.excluded || excludedIds[item.id] {
 			continue
 		}
-		entry := SelectString{id: item.id, prefix: item.prefix, suffix: item.suffix}
+		entry := SelectString{Id: item.id, Prefix: item.prefix, Suffix: item.suffix}
 		if !seenSelect[entry] {
 			seenSelect[entry] = true
 			Select = append(Select, entry)
 		}
 	}
 
-	sort.SliceStable(Exclude, func(i, j int) bool { return Exclude[i].id < Exclude[j].id })
-	sort.SliceStable(Select, func(i, j int) bool { return Select[i].id < Select[j].id })
+	sort.SliceStable(Exclude, func(i, j int) bool { return Exclude[i].Id < Exclude[j].Id })
+	sort.SliceStable(Select, func(i, j int) bool { return Select[i].Id < Select[j].Id })
 
 	return Select, Exclude, ""
 

@@ -38,6 +38,9 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+
+	"ezdbt/internal/commands"
+	"ezdbt/internal/ui"
 )
 
 // version is ezdbt's own version, set when building a release:
@@ -65,36 +68,37 @@ type command struct {
 	run     func(args []string) int
 }
 
-var commands = []command{
-	{"run", "interactively choose dbt models and run them", runRun},
-	{"build", "interactively choose dbt models and build them", runBuild},
-	{"compile", "interactively choose dbt models and compile them", runCompile},
-	{"test", "interactively choose dbt models and run their tests", runTest},
-	{"list", "list the project's models, tests, seeds and sources, filtered by text or lineage", runList},
-	{"seed", "interactively choose dbt seeds (CSVs) and load them", runSeed},
-	{"run-operation", "interactively choose a macro, fill in its arguments, and run it", runRunOperation},
-	{"snapshot", "interactively choose dbt snapshots and take them", runSnapshot},
-	{"freshness", "interactively choose dbt sources (and models, on dbt v2) and check how fresh their data is", runFreshness},
-	{"retry", "show what failed in the last dbt command, then rerun just that", runRetry},
-	{"docs", "interactively choose dbt models, generate their docs and serve them", runDocs},
-	{"debug", "interactively choose a profile target and check its setup and connection", runDebug},
-	{"format", "interactively choose dbt models and format their SQL (dbt v2)", runFormat},
-	{"lint", "interactively choose dbt models and lint their SQL, then offer fixes (dbt v2)", runLint},
-	{"clone", "interactively choose dbt models and clone them from another environment (e.g. prod)", runClone},
-	{"state-explain", "see why dbt State ran, skipped or cloned each node in the last run (dbt v2)", runStateExplain},
-	{"show", "interactively choose a model, analysis or failed test and preview its rows", runShow},
-	{"clean", "see what dbt clean would delete (and what depends on it) before it does", runClean},
-	{"deps", "install the packages listed in packages.yml", passthroughRunner("deps")},
-	{"parse", "parse the project and write the manifest, without running anything", passthroughRunner("parse")},
-	{"check", "run the project's configured checks and report pass/fail (dbt v2)", passthroughRunner("check")},
-	{"init", "scaffold a new dbt project or profile (dbt's own interactive prompts)", passthroughRunner("init")},
-	{"system", "update or uninstall the dbt v2 CLI, or install ADBC adapter drivers (dbt v2)", passthroughRunner("system")},
-	{"environment", "show local and dbt platform configuration (dbt platform CLI)", passthroughRunner("environment")},
-	{"invocation", "list active dbt invocations (dbt platform CLI)", passthroughRunner("invocation")},
-	{"login", "sign in to dbt platform (dbt platform CLI)", passthroughRunner("login")},
-	{"version", "show ezdbt's and the installed dbt's versions", passthroughRunner("version")},
-	{"source", "work with sources (source freshness has a picker: ezdbt freshness)", passthroughRunner("source")},
-	{"rpc", "(retired) explain why ezdbt doesn't pass this through", runRpc},
+// To add a command: write a `func RunSomething(args []string) int` in internal/commands and list it here.
+var ezdbtCommands = []command{
+	{"run", "interactively choose dbt models and run them", commands.RunRun},
+	{"build", "interactively choose dbt models and build them", commands.RunBuild},
+	{"compile", "interactively choose dbt models and compile them", commands.RunCompile},
+	{"test", "interactively choose dbt models and run their tests", commands.RunTest},
+	{"list", "list the project's models, tests, seeds and sources, filtered by text or lineage", commands.RunList},
+	{"seed", "interactively choose dbt seeds (CSVs) and load them", commands.RunSeed},
+	{"run-operation", "interactively choose a macro, fill in its arguments, and run it", commands.RunRunOperation},
+	{"snapshot", "interactively choose dbt snapshots and take them", commands.RunSnapshot},
+	{"freshness", "interactively choose dbt sources (and models, on dbt v2) and check how fresh their data is", commands.RunFreshness},
+	{"retry", "show what failed in the last dbt command, then rerun just that", commands.RunRetry},
+	{"docs", "interactively choose dbt models, generate their docs and serve them", commands.RunDocs},
+	{"debug", "interactively choose a profile target and check its setup and connection", commands.RunDebug},
+	{"format", "interactively choose dbt models and format their SQL (dbt v2)", commands.RunFormat},
+	{"lint", "interactively choose dbt models and lint their SQL, then offer fixes (dbt v2)", commands.RunLint},
+	{"clone", "interactively choose dbt models and clone them from another environment (e.g. prod)", commands.RunClone},
+	{"state-explain", "see why dbt State ran, skipped or cloned each node in the last run (dbt v2)", commands.RunStateExplain},
+	{"show", "interactively choose a model, analysis or failed test and preview its rows", commands.RunShow},
+	{"clean", "see what dbt clean would delete (and what depends on it) before it does", commands.RunClean},
+	{"deps", "install the packages listed in packages.yml", commands.PassthroughRunner("deps")},
+	{"parse", "parse the project and write the manifest, without running anything", commands.PassthroughRunner("parse")},
+	{"check", "run the project's configured checks and report pass/fail (dbt v2)", commands.PassthroughRunner("check")},
+	{"init", "scaffold a new dbt project or profile (dbt's own interactive prompts)", commands.PassthroughRunner("init")},
+	{"system", "update or uninstall the dbt v2 CLI, or install ADBC adapter drivers (dbt v2)", commands.PassthroughRunner("system")},
+	{"environment", "show local and dbt platform configuration (dbt platform CLI)", commands.PassthroughRunner("environment")},
+	{"invocation", "list active dbt invocations (dbt platform CLI)", commands.PassthroughRunner("invocation")},
+	{"login", "sign in to dbt platform (dbt platform CLI)", commands.PassthroughRunner("login")},
+	{"version", "show ezdbt's and the installed dbt's versions", commands.PassthroughRunner("version")},
+	{"source", "work with sources (source freshness has a picker: ezdbt freshness)", commands.PassthroughRunner("source")},
+	{"rpc", "(retired) explain why ezdbt doesn't pass this through", commands.RunRpc},
 }
 
 // aliases are dbt's own spellings of commands ezdbt has under another name.
@@ -115,7 +119,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: ezdbt <command> [options]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "commands:")
-	for _, c := range commands {
+	for _, c := range ezdbtCommands {
 		fmt.Fprintf(w, "  %-13s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(w)
@@ -134,15 +138,15 @@ func main() {
 		return
 	}
 	args = resolveAlias(args)
+	commands.Version = ezdbtVersion()
+	ui.UseColor = os.Getenv("NO_COLOR") == "" && ui.EnableColor()
 
-	for _, c := range commands {
+	for _, c := range ezdbtCommands {
 		if c.name == args[0] {
-			useColor = os.Getenv("NO_COLOR") == "" && enableColor()
 			os.Exit(c.run(args[1:]))
 		}
 	}
 	// Not one of ezdbt's own commands: pass it through to dbt as-is, so a dbt command ezdbt
 	// hasn't caught up with still works, and typos get dbt's own "no such command" error.
-	useColor = os.Getenv("NO_COLOR") == "" && enableColor()
-	os.Exit(runPassthrough(args[0], args[1:]))
+	os.Exit(commands.RunPassthrough(args[0], args[1:]))
 }

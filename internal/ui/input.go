@@ -122,3 +122,133 @@ func ExpandAllSelection(input string, limit int) string {
 	}
 	return input
 }
+
+type SelectString struct {
+	Id     int
+	Prefix string
+	Suffix string
+}
+
+type ExcludeString struct {
+	Id     int
+	Prefix string
+	Suffix string
+}
+
+// ResolveSelectionNew turns text like "1-3 @5 ^2+" into a sorted, de-duplicated list of IDs, where a
+// leading ^ excludes an ID or range, + denotes dbt's graph and @ operators. limit is the highest
+// valid ID. On bad input it returns a plain-English reason instead, returns the IDs, any prefixes
+// or suffixes, and whether an id should be excluded as indicated by the ^ operator
+func ResolveSelectionNew(input string, limit int) (Select []SelectString, Exclude []ExcludeString, reason string) {
+
+	type parsedItem struct {
+		id       int
+		prefix   string
+		suffix   string
+		excluded bool
+	}
+
+	var candidates []parsedItem
+
+	for _, token := range strings.Fields(input) {
+		invalid := fmt.Sprintf("'%s' is not a valid ID or range.", token)
+		excluded := strings.HasPrefix(token, "^")
+		rest := strings.TrimPrefix(token, "^")
+
+		var prefix string
+		if strings.HasPrefix(rest, "+") {
+			before := rest
+			rest = strings.TrimLeft(rest, "+")
+			prefix = before[:len(before)-len(rest)]
+		} else if strings.HasPrefix(rest, "@") {
+			prefix = "@"
+			rest = strings.TrimPrefix(rest, "@")
+		}
+
+		var suffix string
+		if strings.HasSuffix(rest, "+") {
+			before := rest
+			rest = strings.TrimRight(rest, "+")
+			suffix = before[len(before)-len(rest):]
+		}
+
+		if m := rangeToken.FindStringSubmatch(rest); m != nil {
+			start, err1 := strconv.Atoi(m[1])
+			finish, err2 := strconv.Atoi(m[2])
+			if err1 != nil || err2 != nil {
+				return nil, nil, invalid
+			}
+			if start > finish {
+				start, finish = finish, start
+			}
+			if finish-start > maxRangeSpan {
+				return nil, nil, invalid
+			}
+			for i := start; i <= finish; i++ {
+				candidates = append(candidates, parsedItem{id: i, prefix: prefix, suffix: suffix, excluded: excluded})
+			}
+		} else if numberToken.MatchString(rest) {
+			n, err := strconv.Atoi(rest)
+			if err != nil {
+				return nil, nil, invalid
+			}
+			candidates = append(candidates, parsedItem{id: n, prefix: prefix, suffix: suffix, excluded: excluded})
+		} else {
+			return nil, nil, invalid
+		}
+	}
+
+	var bad []int
+	for _, item := range candidates {
+		if item.id < 1 || item.id > limit {
+			bad = append(bad, item.id)
+		}
+	}
+	if len(bad) > 0 {
+		sort.Ints(bad)
+		var names []string
+		for i, id := range bad {
+			if i == 0 || id != bad[i-1] {
+				names = append(names, strconv.Itoa(id))
+			}
+		}
+		shown := strings.Join(names, ", ")
+		if len(names) > maxListedIDs {
+			shown = strings.Join(names[:maxListedIDs], ", ") + fmt.Sprintf(", ... (%d more)", len(names)-maxListedIDs)
+		}
+		return nil, nil, fmt.Sprintf("ID(s) %s are out of range (1-%d).", shown, limit)
+	}
+
+	excludedIds := map[int]bool{}
+	seenExclude := map[SelectString]bool{}
+	for _, item := range candidates {
+		if !item.excluded {
+			continue
+		}
+		excludedIds[item.id] = true
+		entry := ExcludeString{Id: item.id, Prefix: item.prefix, Suffix: item.suffix}
+		key := SelectString{ Id: entry.Id, Prefix: entry.Prefix, Suffix: item.suffix }
+		if !seenExclude[key] {
+			seenExclude[key] = true
+			Exclude = append(Exclude, entry)
+		}
+	}
+
+	seenSelect := map[SelectString]bool{}
+	for _, item := range candidates {
+		if item.excluded || excludedIds[item.id] {
+			continue
+		}
+		entry := SelectString{Id: item.id, Prefix: item.prefix, Suffix: item.suffix}
+		if !seenSelect[entry] {
+			seenSelect[entry] = true
+			Select = append(Select, entry)
+		}
+	}
+
+	sort.SliceStable(Exclude, func(i, j int) bool { return Exclude[i].Id < Exclude[j].Id })
+	sort.SliceStable(Select, func(i, j int) bool { return Select[i].Id < Select[j].Id })
+
+	return Select, Exclude, ""
+
+}

@@ -123,63 +123,85 @@ func ExpandAllSelection(input string, limit int) string {
 	return input
 }
 
-// ResolvedSelection is the parsed selection of available models/nodes/directories with any prefixes or suffixes
-// for each id, and whether they are to be excluded from the selection
-type ResolvedSelection struct {
-	Id  int
-	Pre string
-	Suf string
-	Exc bool
+type SelectString struct {
+	id     int
+	prefix string
+	suffix string
+}
+
+type ExcludeString struct {
+	id     int
+	prefix string
+	suffix string
 }
 
 // ResolveSelectionNew turns text like "1-3 @5 ^2+" into a sorted, de-duplicated list of IDs, where a
 // leading ^ excludes an ID or range, + denotes dbt's graph and @ operators. limit is the highest
 // valid ID. On bad input it returns a plain-English reason instead, returns the IDs, any prefixes
 // or suffixes, and whether an id should be excluded as indicated by the ^ operator
-func ResolveSelectionNew(input string, limit int) (Picks []ResolvedSelection, reason string) {
-	include := map[int]bool{}
-	exclude := map[int]bool{}
+func ResolveSelectionNew(input string, limit int) (Select []SelectString, Exclude []ExcludeString, reason string) {
+
+	type parsedItem struct {
+		id       int
+		prefix   string
+		suffix   string
+		excluded bool
+	}
+
+	var candidates []parsedItem
 
 	for _, token := range strings.Fields(input) {
 		invalid := fmt.Sprintf("'%s' is not a valid ID or range.", token)
-		core := strings.TrimPrefix(token, "^")
-		target := include
-		if strings.HasPrefix(token, "^") {
-			target = exclude
+		excluded := strings.HasPrefix(token, "^")
+		rest := strings.TrimPrefix(token, "^")
+
+		var prefix string
+		if strings.HasPrefix(rest, "+") {
+			before := rest
+			rest = strings.TrimLeft(rest, "+")
+			prefix = before[:len(before)-len(rest)]
+		} else if strings.HasPrefix(rest, "@") {
+			prefix = "@"
+			rest = strings.TrimPrefix(rest, "@")
 		}
 
-		if m := rangeToken.FindStringSubmatch(core); m != nil {
+		var suffix string
+		if strings.HasSuffix(rest, "+") {
+			before := rest
+			rest = strings.TrimRight(rest, "+")
+			suffix = before[len(before)-len(rest):]
+		}
+
+		if m := rangeToken.FindStringSubmatch(rest); m != nil {
 			start, err1 := strconv.Atoi(m[1])
 			finish, err2 := strconv.Atoi(m[2])
 			if err1 != nil || err2 != nil {
-				return nil, invalid
+				return nil, nil, invalid
 			}
 			if start > finish {
 				start, finish = finish, start
 			}
 			if finish-start > maxRangeSpan {
-				return nil, invalid
+				return nil, nil, invalid
 			}
 			for i := start; i <= finish; i++ {
-				target[i] = true
+				candidates = append(candidates, parsedItem{id: i, prefix: prefix, suffix: suffix, excluded: excluded})
 			}
-		} else if numberToken.MatchString(core) {
-			n, err := strconv.Atoi(core)
+		} else if numberToken.MatchString(rest) {
+			n, err := strconv.Atoi(rest)
 			if err != nil {
-				return nil, invalid
+				return nil, nil, invalid
 			}
-			target[n] = true
+			candidates = append(candidates, parsedItem{id: n, prefix: prefix, suffix: suffix, excluded: excluded})
 		} else {
-			return nil, invalid
+			return nil, nil, invalid
 		}
 	}
 
 	var bad []int
-	for _, set := range []map[int]bool{include, exclude} {
-		for id := range set {
-			if id < 1 || id > limit {
-				bad = append(bad, id)
-			}
+	for _, item := range candidates {
+		if item.id < 1 || item.id > limit {
+			bad = append(bad, item.id)
 		}
 	}
 	if len(bad) > 0 {
@@ -194,14 +216,39 @@ func ResolveSelectionNew(input string, limit int) (Picks []ResolvedSelection, re
 		if len(names) > maxListedIDs {
 			shown = strings.Join(names[:maxListedIDs], ", ") + fmt.Sprintf(", ... (%d more)", len(names)-maxListedIDs)
 		}
-		return nil, fmt.Sprintf("ID(s) %s are out of range (1-%d).", shown, limit)
+		return nil, nil, fmt.Sprintf("ID(s) %s are out of range (1-%d).", shown, limit)
 	}
 
-	for id := range include {
-		if !exclude[id] {
-			ids = append(ids, id)
+	excludedIds := map[int]bool{}
+	seenExclude := map[SelectString]bool{}
+	for _, item := range candidates {
+		if !item.excluded {
+			continue
+		}
+		excludedIds[item.id] = true
+		entry := ExcludeString{id: item.id, prefix: item.prefix, suffix: item.suffix}
+		key := SelectString{ id: entry.id, prefix: entry.prefix, suffix: item.suffix }
+		if !seenExclude[key] {
+			seenExclude[key] = true
+			Exclude = append(Exclude, entry)
 		}
 	}
-	sort.Ints(ids)
-	return ids, ""
+
+	seenSelect := map[SelectString]bool{}
+	for _, item := range candidates {
+		if item.excluded || excludedIds[item.id] {
+			continue
+		}
+		entry := SelectString{id: item.id, prefix: item.prefix, suffix: item.suffix}
+		if !seenSelect[entry] {
+			seenSelect[entry] = true
+			Select = append(Select, entry)
+		}
+	}
+
+	sort.SliceStable(Exclude, func(i, j int) bool { return Exclude[i].id < Exclude[j].id })
+	sort.SliceStable(Select, func(i, j int) bool { return Select[i].id < Select[j].id })
+
+	return Select, Exclude, ""
+
 }

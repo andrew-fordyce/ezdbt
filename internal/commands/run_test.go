@@ -10,11 +10,11 @@ func TestRunRequestArgs(t *testing.T) {
 	if err := down.Set("true"); err != nil {
 		t.Fatal(err)
 	}
-	r := runRequest{selectors: []string{"a"}, down: down, exclude: "tag:slow", target: "prod", fullRefresh: true}
-	if got, want := r.args(), []string{"run", "--select", "a+", "--exclude", "tag:slow", "--target", "prod", "--full-refresh"}; !reflect.DeepEqual(got, want) {
+	r := runRequest{selectors: []string{"a"}, down: down, excludes: []string{"tag:slow", "tag:modified"}, target: "prod", fullRefresh: true}
+	if got, want := r.args(), []string{"run", "--select", "a+", "--exclude", "tag:slow", "tag:modified", "--target", "prod", "--full-refresh"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}
-	if got, want := r.listArgs(), []string{"ls", "--select", "a+", "--resource-type", "model", "--exclude", "tag:slow", "--target", "prod"}; !reflect.DeepEqual(got, want) {
+	if got, want := r.listArgs(), []string{"ls", "--select", "a+", "--exclude", "tag:slow", "tag:modified", "--resource-type", "model", "--target", "prod"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("listArgs = %q, want %q", got, want)
 	}
 

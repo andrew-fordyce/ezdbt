@@ -33,11 +33,15 @@ type runRequest struct {
 }
 
 func appendSelectionFlags(args, selectors, excludes []string, up, down depth) []string {
-	for _, sel := range selectors {
-		args = append(args, "--select", withLineage([]string{sel}, up, down))
+	if len(selectors) > 0 {
+		args = append(args, "--select")
+		for _, sel := range selectors {
+			args = append(args, withLineage([]string{sel}, up, down))
+		}
 	}
-	for _, exc := range excludes {
-		args = append(args, "--exclude", exc)
+	if len(excludes) > 0 {
+		args = append(args, "--exclude")
+		args = append(args, excludes...)
 	}
 	return args
 }

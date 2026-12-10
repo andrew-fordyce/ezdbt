@@ -99,62 +99,14 @@ ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `d
 in the current folder or above, then the git repository root. Models are found under the
 project's `model-paths` (default `models`).
 
-## Environment variables
+## Configuration
 
-- `DBT_PROJECT_DIR` - the dbt project folder, if ezdbt can't find it
-- `NO_COLOR` - turn colours off
-- `NONSENSE_NO_TIPS` - hide the explanatory tips (the same as `--no-tip` on every command)
+- `DBT_PROJECT_DIR` sets the dbt project folder, if ezdbt can't find it.
+- `NO_COLOR` disables coloured output.
+- `NONSENSE_NO_TIPS` disables explanatory tips for every command.
+- `--no-tip` disables the tip for one command.
 
-# ezdbt development
-
-## Project Structure
-
-Standard library only. Like ezgit, `main.go` lists the commands, picks the one requested and
-prints top-level usage; everything else lives under `internal/`, split by responsibility:
-
-- `internal/dbt` - runs dbt and finds what it works on: running it (`RunDbt` streams output,
-  `DbtCode` captures it, `WorkDir` is where it runs), reading `dbt --version` (`MajorVersion`),
-  project and profiles.yml detection (`ProjectDir`, `ProfilesDir`), reading `dbt_project.yml`
-  settings (`ProjectSetting`, `ProjectPaths`), model file discovery (`FindFiles`) and the target
-  folder (`TargetDir`). Nothing here prints anything or knows about any particular ezdbt command.
-- `internal/ui` - how things are shown to and asked of the person: colours and `Say`, `Fail`, the
-  `Table` renderer, `Prompt`, the ID-selection grammar (`ResolveSelection`), `Truncate`, `Age`,
-  rendering a dbt command for display (`DisplayCommand`), and turning on ANSI colour
-  (`term_windows.go` / `term_notwindows.go`, chosen per OS at build time). Nothing here runs dbt.
-- `internal/commands` - one file per command, each exporting a `RunSomething(args []string) int`
-  that wires the other two together. Shared pieces:
-  - `flags.go` - flag parsing (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
-  - `preflight.go` - checking dbt is installed, and stopping v2-only commands on v1 (`requireDbtV2`)
-  - `models.go` - what the model commands share: the model / directory pick list (`listModels`),
-    exact-name and text-filter matching, the `-u` / `-d` lineage flag (`depth`, `withLineage`), and
-    `--state`'s pick list, folder prompt and baseline (`stateList`, `chooseState`, `saveBaseline`)
-
-Tests sit beside the code they cover, in the same package.
-
-## How a command is written
-
-Like ezgit, each command file holds its whole workflow inline in `Run<Name>(args []string) int`:
-flags, tip, finding the project, the picker, the confirm prompt, running dbt, and what to say
-afterwards. The comment at the top of each file describes what the command does and any details
-worth knowing before changing it. Only genuinely shared helpers live in `internal/dbt`, `internal/ui` and the shared
-files in `internal/commands`.
-
-Next to it sits a request type (`runRequest`, `docsRequest`, ...) whose `args()` (and `listArgs()`
-for the `l` preview) builds the dbt command line from what was picked. Keeping the command line in
-one small method makes it easy to unit-test without running dbt.
-
-YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
-shapes dbt projects actually use and test them against real files.
-
-## Adding a command
-
-1. Write `func RunSomething(args []string) int` in `internal/commands/something.go`. For a model
-   picker, copy the closest existing command (`test.go` is the simplest) and change what's specific.
-2. Add one line to `ezdbtCommands` in `main.go`, and the usage line in its header comment.
-3. Add a `something_test.go` covering the request's `args()` and any parsing.
-4. Add it to the command list in `README.md`, and describe it in the file's header comment.
-
-## Build and test
+## Development
 
 Build and run a local copy:
 
@@ -211,7 +163,54 @@ and `logs/state/*.jsonl` files to test the multiple-runs picker. `show` asks `db
 print `  - installed: 1.9.0` (v1's format) to check `--info` is hidden. A `target/run_results.json`
 with failed tests fills the top of its picker.
 
-## notes for me
+## Project structure
+
+Standard library only. Like ezgit, `main.go` lists the commands, picks the one requested and
+prints top-level usage; everything else lives under `internal/`, split by responsibility:
+
+- `internal/dbt` - runs dbt and finds what it works on: running it (`RunDbt` streams output,
+  `DbtCode` captures it, `WorkDir` is where it runs), reading `dbt --version` (`MajorVersion`),
+  project and profiles.yml detection (`ProjectDir`, `ProfilesDir`), reading `dbt_project.yml`
+  settings (`ProjectSetting`, `ProjectPaths`), model file discovery (`FindFiles`) and the target
+  folder (`TargetDir`). Nothing here prints anything or knows about any particular ezdbt command.
+- `internal/ui` - how things are shown to and asked of the person: colours and `Say`, `Fail`, the
+  `Table` renderer, `Prompt`, the ID-selection grammar (`ResolveSelection`), `Truncate`, `Age`,
+  rendering a dbt command for display (`DisplayCommand`), and turning on ANSI colour
+  (`term_windows.go` / `term_notwindows.go`, chosen per OS at build time). Nothing here runs dbt.
+- `internal/commands` - one file per command, each exporting a `RunSomething(args []string) int`
+  that wires the other two together. Shared pieces:
+  - `flags.go` - flag parsing (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
+  - `preflight.go` - checking dbt is installed, and stopping v2-only commands on v1 (`requireDbtV2`)
+  - `models.go` - what the model commands share: the model / directory pick list (`listModels`),
+    exact-name and text-filter matching, the `-u` / `-d` lineage flag (`depth`, `withLineage`), and
+    `--state`'s pick list, folder prompt and baseline (`stateList`, `chooseState`, `saveBaseline`)
+
+Tests sit beside the code they cover, in the same package.
+
+Like ezgit, each command file holds its whole workflow inline in `Run<Name>(args []string) int`:
+flags, tip, finding the project, the picker, the confirm prompt, running dbt, and what to say
+afterwards. The comment at the top of each file describes what the command does and any details
+worth knowing before changing it. Only genuinely shared helpers live in `internal/dbt`, `internal/ui` and the shared
+files in `internal/commands`.
+
+Next to it sits a request type (`runRequest`, `docsRequest`, ...) whose `args()` (and `listArgs()`
+for the `l` preview) builds the dbt command line from what was picked. Keeping the command line in
+one small method makes it easy to unit-test without running dbt.
+
+YAML is parsed by hand (indentation and `key:` lines) to stay dependency-free, so stick to the
+shapes dbt projects actually use and test them against real files.
+
+To add a command:
+
+1. Write `func RunSomething(args []string) int` in `internal/commands/something.go`. For a model
+   picker, copy the closest existing command (`test.go` is the simplest) and change what's specific.
+2. Add one line to `ezdbtCommands` in `main.go`, and the usage line in its header comment.
+3. Add a `something_test.go` covering the request's `args()` and any parsing.
+4. Add it to the command list in `README.md`, and describe it in the file's header comment.
+
+## To do
+
+#### Notes for me
 
 The commands that benefit most are the ones that choose specific things to act on. A picker earns
 its keep there; for the rest a wrapper would just print dbt's own command back at you. Stick to
@@ -251,14 +250,14 @@ State mode next steps:
 - --defer / --favor-state: only useful once --state=DIR points at a prod manifest. clone now finds
   prod manifests in the project (`findStateFolders`), which run / build could reuse for --defer.
 
-## Start-Dbt parity (to do)
+#### Start-Dbt parity
 
 Compared with NonsenseScripts' current `Start-Dbt.ps1` (`dbtrun`) and its former standalone
 `Start-DbtState.ps1` (`dbtrunstate`, since merged into `dbtrun -State`). ezdbt already has the
 safer state implementation: a saved baseline, `--state=DIR`, an optional `run_results.json`, and
 the additional `result:pass` selector. The remaining useful picker behaviour is:
 
-### Priority 0: picker and selector parity
+##### Priority 0: picker and selector parity
 
 - [ ] Extend the ID-selection grammar with per-selection dbt graph operators: `+1`, `1+`, `1++`,
   `+1-3`, `^1+` and `^+1`. Keep `-u` / `-d` as convenient global lineage flags.
@@ -275,7 +274,7 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
 - [ ] Add a confirmation option to return to the picker with its context intact. Continue allowing
   repeated `dbt ls` previews before execution.
 
-### Priority 1: useful interactive defaults
+##### Priority 1: useful interactive defaults
 
 - [ ] In state mode, make Enter use command-aware defaults: run selects errors, skipped, modified
   and new; build also selects failed tests; compile selects modified and new.
@@ -288,7 +287,7 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
 - [ ] Revisit the exact-model fast path: an exact positional name currently skips the table, so
   decide how it should expose command, scope and state switches without losing the quick path.
 
-### Priority 2: lower-priority parity
+##### Priority 2: lower-priority parity
 
 - [ ] Offer dbt Fusion execution and listing when available (`dbtf` in NonsenseScripts).
 - [ ] Split very large selector sets before they exceed Windows' command-line limit.
@@ -297,7 +296,7 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
 - [ ] Add shell completion that understands the selected file/directory/model scope.
 - [ ] Port `Sync-DbtVersion.ps1` behaviour if it still provides value beyond `ezdbt version`.
 
-## v2 gaps found against docs.getdbt.com (to do)
+#### v2 gaps found against docs.getdbt.com
 
 Checked the current command list against
 [docs.getdbt.com/category/list-of-commands?version=2](https://docs.getdbt.com/category/list-of-commands?version=2).
@@ -316,6 +315,6 @@ Everything else there is already Done or in the lists above; these are the ones 
   `ezdbt rpc` explains that instead of running it.
 - **deps, parse, check, init, system, environment, invocation, login, source** - done: passed through with
   a one-line tip and project detection (or none, for the ones that aren't project-specific); see
-  "Passthrough commands" above.
+  `internal/commands/passthrough.go`.
 - `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're out of the skip
   list above.

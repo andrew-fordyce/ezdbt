@@ -72,7 +72,7 @@ func parseStateExplain(out string) []stateExplainResult {
 
 // name is the node without its resource type and package, e.g. "customers" or
 // "orders.test_order_items_compute_to_bools_correctly".
-func (r stateExplainResult) name() string { return resultName(r.UniqueID) }
+func (r stateExplainResult) name() string { return dbt.ResultName(r.UniqueID) }
 
 // decisionColor is the colour a decision is shown in: skipped (cheaper, nothing went wrong) is
 // muted, executed stands out, cloned is called out separately, and anything dbt State explain
@@ -178,7 +178,7 @@ func RunStateExplain(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 	requireDbtV2("state explain")
 
 	if req.logFile == "" {
@@ -199,24 +199,24 @@ func RunStateExplain(args []string) int {
 		return 0
 	}
 
-	items := make([]pickItem, len(results))
+	items := make([]ui.PickItem, len(results))
 	for i, r := range results {
-		items[i] = pickItem{
-			name:     r.name(),
-			selector: r.name(),
-			search:   r.name() + " " + r.UniqueID + " " + r.Decision,
-			cells:    []ui.Cell{{Text: r.Decision, Color: decisionColor(r.Decision)}, {Text: r.name()}, {Text: ui.Truncate(r.Reason, 70), Color: "DarkGray"}},
+		items[i] = ui.PickItem{
+			Name:     r.name(),
+			Selector: r.name(),
+			Search:   r.name() + " " + r.UniqueID + " " + r.Decision,
+			Cells:    []ui.Cell{{Text: r.Decision, Color: decisionColor(r.Decision)}, {Text: r.name()}, {Text: ui.Truncate(r.Reason, 70), Color: "DarkGray"}},
 		}
 	}
 
 	// an exact node name shows its line, then goes straight to the --verbose breakdown
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
+		if it, found := ui.ExactPickItem(items, pos[0]); found {
 			fmt.Println()
-			ui.Table("State decision", []string{"Decision", "Node", "Reason"}, [][]ui.Cell{it.cells}, false)
-			return explainVerbose(req, it.selector, projectDir, inProjectRoot)
+			ui.Table("State decision", []string{"Decision", "Node", "Reason"}, [][]ui.Cell{it.Cells}, false)
+			return explainVerbose(req, it.Selector, projectDir, inProjectRoot)
 		}
-		if items = filterItems(items, pos[0]); len(items) == 0 {
+		if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no node matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see every node's decision.")
 		}
@@ -225,7 +225,7 @@ func RunStateExplain(args []string) int {
 	fmt.Println()
 	rows := make([][]ui.Cell, len(items))
 	for i, it := range items {
-		rows[i] = it.cells
+		rows[i] = it.Cells
 	}
 	ui.Table("State decisions", []string{"Decision", "Node", "Reason"}, rows, true)
 	fmt.Println()
@@ -250,7 +250,7 @@ func RunStateExplain(args []string) int {
 	}
 	names := make([]string, len(ids))
 	for i, id := range ids {
-		names[i] = items[id-1].selector
+		names[i] = items[id-1].Selector
 	}
 	return explainVerbose(req, strings.Join(names, " "), projectDir, inProjectRoot)
 }

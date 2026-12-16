@@ -11,7 +11,11 @@ import (
 )
 
 func TestCloneRequestArgs(t *testing.T) {
-	r := cloneRequest{selectors: []string{"stg_orders"}, down: depth{set: true}, state: "prod-artifacts", target: "dev", threads: 50, fullRefresh: true}
+	var down dbt.Depth
+	if err := down.Set("true"); err != nil {
+		t.Fatal(err)
+	}
+	r := cloneRequest{selectors: []string{"stg_orders"}, down: down, state: "prod-artifacts", target: "dev", threads: 50, fullRefresh: true}
 	want := []string{"clone", "--select", "stg_orders+", "--state", "prod-artifacts", "--target", "dev", "--threads", "50", "--full-refresh"}
 	if got := r.args(); !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
@@ -43,13 +47,13 @@ func TestStateMaterializations(t *testing.T) {
 
 	files := []dbt.File{{Model: "stg_orders", Directory: "models/staging"}, {Model: "new_model", Directory: "models/staging"}}
 	list := cloneList(files, false, got)
-	if c := list.items[0].cells[2]; c.Text != "table" {
+	if c := list.rows()[0][2]; c.Text != "table" {
 		t.Errorf("stg_orders cell = %+v", c)
 	}
-	if c := list.items[1].cells[2]; c.Text != "missing" || c.Color != "Yellow" {
+	if c := list.rows()[1][2]; c.Text != "missing" || c.Color != "Yellow" {
 		t.Errorf("new_model cell = %+v", c)
 	}
-	if c := cloneList(files, true, got).items[0].cells[2]; c.Text != "1" {
+	if c := cloneList(files, true, got).rows()[0][2]; c.Text != "1" {
 		t.Errorf("dir in-state count = %+v, want 1", c)
 	}
 }

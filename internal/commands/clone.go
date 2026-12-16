@@ -31,7 +31,7 @@ import (
 // cloneRequest is one `dbt clone`: what was chosen and where it's cloned from.
 type cloneRequest struct {
 	selectors   []string // model names, path:dir with --dir, or state:modified with --modified
-	up, down    depth
+	up, down    dbt.Depth
 	state       string // the folder holding the source environment's manifest.json
 	exclude     string
 	target      string
@@ -41,7 +41,7 @@ type cloneRequest struct {
 
 // args is the dbt clone command line.
 func (r cloneRequest) args() []string {
-	args := []string{"clone", "--select", withLineage(r.selectors, r.up, r.down), "--state", r.state}
+	args := []string{"clone", "--select", dbt.WithLineage(r.selectors, r.up, r.down), "--state", r.state}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -59,7 +59,7 @@ func (r cloneRequest) args() []string {
 
 // listArgs is the 'l' preview: dbt ls for the same selection, listing the models that would be cloned.
 func (r cloneRequest) listArgs() []string {
-	args := []string{"ls", "--select", withLineage(r.selectors, r.up, r.down), "--resource-type", "model", "--state", r.state}
+	args := []string{"ls", "--select", dbt.WithLineage(r.selectors, r.up, r.down), "--resource-type", "model", "--state", r.state}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
 	}
@@ -118,6 +118,7 @@ func stateCell(mats map[string]string, model string) ui.Cell {
 func cloneList(files []dbt.File, dirs bool, mats map[string]string) modelList {
 	list := listModels(files, dirs)
 	list.headers = append(list.headers, "In state")
+	list.extraCells = make([][]ui.Cell, len(list.items))
 	if dirs {
 		inState := map[string]int{}
 		for _, f := range files {
@@ -126,12 +127,12 @@ func cloneList(files []dbt.File, dirs bool, mats map[string]string) modelList {
 			}
 		}
 		for i := range list.items {
-			list.items[i].cells = append(list.items[i].cells, ui.Cell{Text: strconv.Itoa(inState[list.items[i].name]), Color: "DarkGray"})
+			list.extraCells[i] = []ui.Cell{{Text: strconv.Itoa(inState[list.items[i].Name]), Color: "DarkGray"}}
 		}
 		return list
 	}
 	for i, f := range files {
-		list.items[i].cells = append(list.items[i].cells, stateCell(mats, f.Model))
+		list.extraCells[i] = []ui.Cell{stateCell(mats, f.Model)}
 	}
 	return list
 }
@@ -202,7 +203,7 @@ func cloneState(projectDir, flagDir string) (dir string, ok bool) {
 				"clone copies another environment's relations (usually prod) into your target, so it needs",
 				"that environment's manifest.json, e.g. downloaded from its last job run.")
 		}
-		rel, _, err := stateFolder(projectDir, full)
+		rel, _, err := dbt.StateFolder(projectDir, full)
 		if err != nil {
 			ui.Fail(fmt.Sprintf("Error: %s=%s has no manifest.json in it. Aborting.", from, given),
 				"Point it at the folder holding the source environment's manifest.json (relative to "+projectDir+").")
@@ -282,7 +283,7 @@ func RunClone(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	if req.state, ok = cloneState(projectDir, *stateDir); !ok {
 		return 0
@@ -314,9 +315,9 @@ func RunClone(args []string) int {
 
 		// an exact name is chosen straight away; any other text narrows the list to pick from
 		if len(pos) == 1 {
-			if it, found := exactItem(list.items, pos[0]); found {
-				req.selectors = []string{it.selector}
-			} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+			if it, found := dbt.ExactItem(list.items, pos[0]); found {
+				req.selectors = []string{it.Selector}
+			} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 				ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 					"Check the spelling, or run without a filter to see everything.")
 			}
@@ -346,7 +347,7 @@ func RunClone(args []string) int {
 				return 0
 			}
 			for _, id := range ids {
-				req.selectors = append(req.selectors, list.items[id-1].selector)
+				req.selectors = append(req.selectors, list.items[id-1].Selector)
 			}
 		}
 

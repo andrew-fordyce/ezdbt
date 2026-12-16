@@ -157,7 +157,7 @@ func inspectCleanTargets(projectDir, projectYml string, names []string, tracked 
 			t.danger = append(t.danger, "holds the whole dbt project")
 		case filepath.Dir(t.path) == t.path:
 			t.danger = append(t.danger, "is a drive or filesystem root")
-		case home != "" && samePath(t.path, home):
+		case home != "" && dbt.SamePath(t.path, home):
 			t.danger = append(t.danger, "is your home folder")
 		}
 		seen := map[string]bool{}
@@ -235,7 +235,7 @@ func RunClean(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	data, err := os.ReadFile(filepath.Join(projectDir, "dbt_project.yml"))
 	if err != nil {

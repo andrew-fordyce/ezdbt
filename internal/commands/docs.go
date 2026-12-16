@@ -33,7 +33,7 @@ import (
 // docsRequest is one `dbt docs generate` plus `dbt docs serve`: what was chosen and the options.
 type docsRequest struct {
 	selectors    []string // model names, or path:dir with --dir; nil = the whole project
-	up, down     depth
+	up, down     dbt.Depth
 	exclude      string
 	target       string
 	noCompile    bool
@@ -46,7 +46,7 @@ type docsRequest struct {
 func (r docsRequest) generateArgs() []string {
 	args := []string{"docs", "generate"}
 	if len(r.selectors) > 0 {
-		args = append(args, "--select", withLineage(r.selectors, r.up, r.down))
+		args = append(args, "--select", dbt.WithLineage(r.selectors, r.up, r.down))
 	}
 	if r.exclude != "" {
 		args = append(args, "--exclude", r.exclude)
@@ -98,7 +98,7 @@ func RunDocs(args []string) int {
 		ui.Say("Red", "Error: --serve-only and --no-serve can't be used together.")
 		return 2
 	}
-	if *serveOnly && (len(pos) > 0 || *dirs || req.up.set || req.down.set || req.noCompile || req.emptyCatalog || req.exclude != "" || req.target != "") {
+	if *serveOnly && (len(pos) > 0 || *dirs || req.up.String() != "" || req.down.String() != "" || req.noCompile || req.emptyCatalog || req.exclude != "" || req.target != "") {
 		ui.Say("Red", "Error: --serve-only serves what's already generated; it only takes --port and --no-browser.")
 		return 2
 	}
@@ -115,7 +115,7 @@ func RunDocs(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	if *serveOnly {
 		index := filepath.Join(dbt.TargetDir(projectDir), "index.html")
@@ -140,9 +140,9 @@ func RunDocs(args []string) int {
 	// an exact name documents straight away; any other text narrows the list to pick from
 	chosen := false
 	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
-			req.selectors, chosen = []string{it.selector}, true
-		} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+		if it, found := dbt.ExactItem(list.items, pos[0]); found {
+			req.selectors, chosen = []string{it.Selector}, true
+		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -177,7 +177,7 @@ func RunDocs(args []string) int {
 				return 0
 			}
 			for _, id := range ids {
-				req.selectors = append(req.selectors, list.items[id-1].selector)
+				req.selectors = append(req.selectors, list.items[id-1].Selector)
 			}
 		}
 	}

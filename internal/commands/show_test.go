@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ezdbt/internal/dbt"
+	"ezdbt/internal/ui"
 )
 
 func TestShowRequestArgs(t *testing.T) {
@@ -38,13 +39,13 @@ func TestFailedTests(t *testing.T) {
     {"unique_id": "test.proj.assert_positive_totals", "status": "error", "message": "Database Error"},
     {"unique_id": "unit_test.proj.stg_orders.test_dates", "status": "fail", "message": "actual differs from expected"}
   ]}`
-	var rr runResults
+	var rr dbt.RunResults
 	if err := json.Unmarshal([]byte(data), &rr); err != nil {
 		t.Fatal(err)
 	}
 	var got [][]string
-	for _, it := range rr.failedTests() {
-		got = append(got, []string{it.kind, it.selector, it.cells[0].Color, it.cells[2].Text})
+	for _, it := range failedTests(rr) {
+		got = append(got, []string{it.Kind, it.Selector, it.Cells[0].Color, it.Cells[2].Text})
 	}
 	want := [][]string{
 		{"test", "not_null_stg_orders_id", "Red", "fail: Got 3 results, configured to fail if != 0"},
@@ -92,12 +93,12 @@ func TestFindAnalyses(t *testing.T) {
 }
 
 func TestShowList(t *testing.T) {
-	tests := []pickItem{{name: "not_null_id", selector: "not_null_id", kind: "test"}}
+	tests := []ui.PickItem{{Name: "not_null_id", Selector: "not_null_id", Kind: "test"}}
 	models := []dbt.File{{Path: "models/stg/stg_orders.sql", Directory: "models/stg", Model: "stg_orders"}}
 	analyses := []dbt.File{{Path: "analyses/revenue.sql", Directory: "analyses", Model: "revenue"}}
 	var got [][]string
 	for _, it := range showList(tests, models, analyses) {
-		got = append(got, []string{it.kind, it.selector, it.search})
+		got = append(got, []string{it.Kind, it.Selector, it.Search})
 	}
 	want := [][]string{
 		{"test", "not_null_id", ""},

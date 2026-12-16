@@ -26,17 +26,17 @@ import (
 type runRequest struct {
 	selectors   []string // model names, path:dir with --dir, or state: selectors with --state
 	excludes    []string // dbt selectors to exclude (from ^ID or --exclude)
-	up, down    depth
+	up, down    dbt.Depth
 	target      string
 	state       string // the --state folder
 	fullRefresh bool
 }
 
-func appendSelectionFlags(args, selectors, excludes []string, up, down depth) []string {
+func appendSelectionFlags(args, selectors, excludes []string, up, down dbt.Depth) []string {
 	if len(selectors) > 0 {
 		args = append(args, "--select")
 		for _, sel := range selectors {
-			args = append(args, withLineage([]string{sel}, up, down))
+			args = append(args, dbt.WithLineage([]string{sel}, up, down))
 		}
 	}
 	if len(excludes) > 0 {
@@ -79,7 +79,7 @@ func RunRun(args []string) int {
 	fs, o := flagsFor("run", "[model | text-filter]")
 	var req runRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
-	var state stateFlag
+	var state dbt.StateFlag
 	fs.Var(&state, "state", "pick dbt's state: and result: selectors instead of models (--state=DIR to compare with DIR, not target/)")
 	fs.Var(&req.up, "u", "also run upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also run downstream children (-d=N for N generations)")
@@ -103,10 +103,10 @@ func RunRun(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	var list modelList
-	if state.set {
+	if state.Enabled {
 		if *dirs {
 			ui.Fail("Error: --dir and --state can't be used together. Aborting.")
 		}
@@ -132,9 +132,9 @@ func RunRun(args []string) int {
 
 	// an exact name runs straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
-			req.selectors = []string{it.selector}
-		} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+		if it, found := dbt.ExactItem(list.items, pos[0]); found {
+			req.selectors = []string{it.Selector}
+		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -164,11 +164,11 @@ func RunRun(args []string) int {
 			return 0
 		}
 		for _, sel := range selected {
-			model := list.items[sel.Id-1].selector
+			model := list.items[sel.Id-1].Selector
 			req.selectors = append(req.selectors, sel.Prefix+model+sel.Suffix)
 		}
 		for _, exc := range excluded {
-			model := list.items[exc.Id-1].selector
+			model := list.items[exc.Id-1].Selector
 			req.excludes = append(req.excludes, exc.Prefix+model+exc.Suffix)
 		}
 	}
@@ -181,7 +181,7 @@ func RunRun(args []string) int {
 	}
 	fmt.Println()
 
-	moving := movingState(projectDir, req.state)
+	moving := dbt.MovingState(projectDir, req.state)
 	question := "Input 'y' to run, 'l' to list the models first (dbt ls), or 'q' to quit"
 	if moving {
 		question = "Input 'y' to run, or 'q' to quit"
@@ -223,6 +223,6 @@ func RunRun(args []string) int {
 		return 0
 	}
 	fmt.Print("Models aren't tested by a run. To test them: ")
-	ui.Say("Magenta", ui.DisplayCommand([]string{"test", "--select", withLineage(req.selectors, req.up, req.down)}))
+	ui.Say("Magenta", ui.DisplayCommand([]string{"test", "--select", dbt.WithLineage(req.selectors, req.up, req.down)}))
 	return 0
 }

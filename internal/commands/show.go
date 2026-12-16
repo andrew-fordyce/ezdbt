@@ -15,7 +15,7 @@
 //
 // The picker lists, in order:
 //   - Failed tests: data tests that failed or warned in the last dbt command, from
-//     target/run_results.json (retry's readRunResults); that command and how long ago it ran are
+//     target/run_results.json; that command and how long ago it ran are
 //     shown under the table.
 //   - SQL models: Python models are left out, since dbt show only runs SQL. Naming one stops with
 //     the --inline command that reads the table it last built instead.
@@ -86,10 +86,10 @@ func builtSQL(model string) string {
 // failedTests are the data tests that failed or warned in these results, to pick from: dbt show
 // runs a test's query, which returns the rows that made it fail. Unit tests are left out: they
 // compare against expected rows instead, so there are no failing rows to show.
-func (rr runResults) failedTests() []pickItem {
-	var items []pickItem
-	for _, r := range rr.Results {
-		kind, name := nodeName(r.UniqueID)
+func failedTests(results dbt.RunResults) []ui.PickItem {
+	var items []ui.PickItem
+	for _, r := range results.Results {
+		kind, name := dbt.NodeName(r.UniqueID)
 		if kind != "test" || (r.Status != "fail" && r.Status != "warn") {
 			continue
 		}
@@ -101,12 +101,12 @@ func (rr runResults) failedTests() []pickItem {
 		if message := strings.Join(strings.Fields(r.Message), " "); message != "" {
 			detail += ": " + message
 		}
-		items = append(items, pickItem{
-			name:     name,
-			selector: name,
-			search:   name,
-			kind:     "test",
-			cells:    []ui.Cell{{Text: "test", Color: color}, {Text: name}, {Text: ui.Truncate(detail, 70), Color: "DarkGray"}},
+		items = append(items, ui.PickItem{
+			Name:     name,
+			Selector: name,
+			Search:   name,
+			Kind:     "test",
+			Cells:    []ui.Cell{{Text: "test", Color: color}, {Text: name}, {Text: ui.Truncate(detail, 70), Color: "DarkGray"}},
 		})
 	}
 	return items
@@ -147,16 +147,16 @@ func findAnalyses(projectDir string) ([]dbt.File, error) {
 
 // showList is what `ezdbt show` picks from: the failed tests first, since seeing why one failed is
 // the usual reason to come here straight after a run, then SQL models, then analyses.
-func showList(tests []pickItem, models, analyses []dbt.File) []pickItem {
-	items := append([]pickItem(nil), tests...)
+func showList(tests []ui.PickItem, models, analyses []dbt.File) []ui.PickItem {
+	items := append([]ui.PickItem(nil), tests...)
 	add := func(kind string, files []dbt.File) {
 		for _, f := range files {
-			items = append(items, pickItem{
-				name:     f.Model,
-				selector: f.Model,
-				search:   f.Model + " " + f.Path,
-				kind:     kind,
-				cells:    []ui.Cell{{Text: kind, Color: listTypeColor[kind]}, {Text: f.Model}, {Text: f.Directory, Color: "DarkGray"}},
+			items = append(items, ui.PickItem{
+				Name:     f.Model,
+				Selector: f.Model,
+				Search:   f.Model + " " + f.Path,
+				Kind:     kind,
+				Cells:    []ui.Cell{{Text: kind, Color: listTypeColor[kind]}, {Text: f.Model}, {Text: f.Directory, Color: "DarkGray"}},
 			})
 		}
 	}
@@ -207,19 +207,19 @@ var infoViews = [][3]string{
 }
 
 // infoItems is the --info pick list.
-func infoItems() []pickItem {
-	items := make([]pickItem, len(infoViews))
+func infoItems() []ui.PickItem {
+	items := make([]ui.PickItem, len(infoViews))
 	for i, v := range infoViews {
 		namespace, name, holds := v[0], v[1], v[2]
 		color := "DarkGray"
 		if namespace == "dbt_rt" {
 			color = "Magenta"
 		}
-		items[i] = pickItem{
-			name:     name,
-			selector: name,
-			search:   namespace + "." + name + " " + holds,
-			cells:    []ui.Cell{{Text: name}, {Text: namespace, Color: color}, {Text: holds, Color: "DarkGray"}},
+		items[i] = ui.PickItem{
+			Name:     name,
+			Selector: name,
+			Search:   namespace + "." + name + " " + holds,
+			Cells:    []ui.Cell{{Text: name}, {Text: namespace, Color: color}, {Text: holds, Color: "DarkGray"}},
 		}
 	}
 	return items
@@ -227,10 +227,10 @@ func infoItems() []pickItem {
 
 // pickOne shows items as a table, then note (if any), and asks for one ID. ok is false when the
 // person quit or the input was wrong; code is then the exit code to return.
-func pickOne(title string, headers []string, items []pickItem, note, question string) (picked pickItem, ok bool, code int) {
+func pickOne(title string, headers []string, items []ui.PickItem, note, question string) (picked ui.PickItem, ok bool, code int) {
 	rows := make([][]ui.Cell, len(items))
 	for i, it := range items {
-		rows[i] = it.cells
+		rows[i] = it.Cells
 	}
 	ui.Table(title, headers, rows, true)
 	if note != "" {
@@ -241,16 +241,16 @@ func pickOne(title string, headers []string, items []pickItem, note, question st
 	line = strings.TrimSpace(line)
 	if !got || line == "" || strings.EqualFold(line, "q") {
 		ui.Say("DarkGray", "Quit.")
-		return pickItem{}, false, 0
+		return ui.PickItem{}, false, 0
 	}
 	ids, reason := ui.ResolveSelection(line, len(items))
 	switch {
 	case reason != "":
 		ui.Say("Red", "Error: "+reason)
-		return pickItem{}, false, 1
+		return ui.PickItem{}, false, 1
 	case len(ids) != 1:
 		ui.Say("Red", "Error: dbt show previews one thing at a time; choose a single ID.")
-		return pickItem{}, false, 1
+		return ui.PickItem{}, false, 1
 	}
 	return items[ids[0]-1], true, 0
 }
@@ -301,7 +301,7 @@ func RunShow(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	if *info {
 		return showInfo(req, pos, projectDir, inProjectRoot)
@@ -325,11 +325,11 @@ func RunShow(args []string) int {
 	if err != nil {
 		ui.Fail("Error: could not read dbt analyses. Aborting.", err.Error())
 	}
-	var tests []pickItem
+	var tests []ui.PickItem
 	testsNote := ""
-	if rr, found := readRunResults(filepath.Join(dbt.TargetDir(projectDir), "run_results.json"), time.Time{}); found {
-		tests = rr.failedTests()
-		testsNote = "The failed tests are from the last dbt command: " + rr.command()
+	if rr, found := dbt.ReadRunResults(filepath.Join(dbt.TargetDir(projectDir), "run_results.json"), time.Time{}); found {
+		tests = failedTests(rr)
+		testsNote = "The failed tests are from the last dbt command: " + rr.Command()
 		if at, err := time.Parse(time.RFC3339Nano, rr.Metadata.GeneratedAt); err == nil {
 			testsNote += " (" + ui.Age(time.Since(at).Seconds()) + " ago)"
 		}
@@ -342,28 +342,28 @@ func RunShow(args []string) int {
 	}
 
 	// an exact name is chosen straight away; any other text narrows the list to pick from
-	var picked pickItem
+	var picked ui.PickItem
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
+		if it, found := ui.ExactPickItem(items, pos[0]); found {
 			picked = it
 		} else if name, isPython := python[strings.ToLower(pos[0])]; isPython {
 			built := req
 			built.inline = builtSQL(name)
 			ui.Fail(fmt.Sprintf("Error: %s is a Python model, and dbt show only runs SQL. Aborting.", name),
 				"To see the table it last built, run: "+ui.DisplayCommand(built.args()))
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		} else if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no model, analysis or failed test matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see everything there is to preview.")
 		}
 	}
 
-	if picked.selector == "" {
+	if picked.Selector == "" {
 		if len(items) > 100 {
 			ui.Say("Yellow", fmt.Sprintf("Warning: %d models, analyses and tests listed. Pass text to filter the list.", len(items)))
 		}
 		note := ""
 		for _, it := range items {
-			if it.kind == "test" {
+			if it.Kind == "test" {
 				note = testsNote
 				break
 			}
@@ -373,7 +373,7 @@ func RunShow(args []string) int {
 			return code
 		}
 	}
-	req.selector = picked.selector
+	req.selector = picked.Selector
 
 	fmt.Println()
 	ui.Say("DarkGray", "Command to execute:")
@@ -388,7 +388,7 @@ func RunShow(args []string) int {
 		on = "target " + req.target
 	}
 	question := "Input 'y' to run it on " + on + ", or 'q' to quit"
-	if picked.kind == "model" {
+	if picked.Kind == "model" {
 		question = "Input 'y' to run its SQL on " + on + ", 't' to read the table it last built instead, or 'q' to quit"
 	}
 	line, got := ui.Prompt(question)
@@ -398,8 +398,8 @@ func RunShow(args []string) int {
 			ui.Say("DarkGray", "Quit.")
 			return 0
 		}
-	case answer == "t" && picked.kind == "model":
-		req.inline = builtSQL(picked.selector)
+	case answer == "t" && picked.Kind == "model":
+		req.inline = builtSQL(picked.Selector)
 		fmt.Println()
 		ui.Say("DarkGray", "Command to execute:")
 		ui.Say("DarkGray", ui.DisplayCommand(req.args()))
@@ -417,18 +417,18 @@ func RunShow(args []string) int {
 		ui.Say("Red", "dbt show reported errors (see above).")
 		switch {
 		case req.inline != "":
-			fmt.Println("If " + picked.name + " hasn't been built in this target yet, build it first (ezdbt run " + picked.name + "),")
+			fmt.Println("If " + picked.Name + " hasn't been built in this target yet, build it first (ezdbt run " + picked.Name + "),")
 			fmt.Println("or answer 'y' instead of 't' to run its SQL.")
-		case picked.kind == "model":
+		case picked.Kind == "model":
 			fmt.Println("dbt show runs the SQL in your target, so the models it refs must be built there already:")
-			fmt.Println("ezdbt run " + picked.name + " -u builds it and everything upstream of it.")
+			fmt.Println("ezdbt run " + picked.Name + " -u builds it and everything upstream of it.")
 		default:
 			fmt.Println("dbt show runs the SQL in your target, so the models it refs must be built there already.")
 		}
 		return 1
 	}
 	fmt.Println()
-	if picked.kind == "test" {
+	if picked.Kind == "test" {
 		ui.Say("Green", "Those are the rows the test flagged. Fix the data or the model, then test it again.")
 	} else {
 		ui.Say("Green", "Done. dbt show only reads, so nothing in the warehouse changed.")
@@ -444,9 +444,9 @@ func showInfo(req showRequest, pos []string, projectDir string, inProjectRoot bo
 	if len(pos) == 1 {
 		// the docs write views as dbt.models or dbt_rt.run_results; dbt show takes just the name
 		name := strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(pos[0]), "dbt_rt."), "dbt.")
-		if it, found := exactItem(items, name); found {
-			req.info = it.selector
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := ui.ExactPickItem(items, name); found {
+			req.info = it.Selector
+		} else if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no Information Schema view matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run ezdbt show --info without a filter to see every view.")
 		}
@@ -458,7 +458,7 @@ func showInfo(req showRequest, pos []string, projectDir string, inProjectRoot bo
 		if !ok {
 			return code
 		}
-		req.info = picked.selector
+		req.info = picked.Selector
 	}
 
 	fmt.Println()

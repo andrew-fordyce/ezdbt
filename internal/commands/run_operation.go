@@ -302,7 +302,7 @@ func RunRunOperation(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	macros, err := findMacros(projectDir, *packages)
 	if err != nil {
@@ -315,13 +315,13 @@ func RunRunOperation(args []string) int {
 		}
 		ui.Fail("Error: no macros found. Aborting.", hint)
 	}
-	items := make([]pickItem, len(macros))
+	items := make([]ui.PickItem, len(macros))
 	for i, m := range macros {
-		items[i] = pickItem{
-			name:     m.qualified(),
-			selector: m.qualified(),
-			search:   m.qualified() + " " + m.path,
-			cells:    []ui.Cell{{Text: m.qualified()}, {Text: ui.Truncate(m.signature(), 60), Color: "Cyan"}, {Text: m.path, Color: "DarkGray"}},
+		items[i] = ui.PickItem{
+			Name:     m.qualified(),
+			Selector: m.qualified(),
+			Search:   m.qualified() + " " + m.path,
+			Cells:    []ui.Cell{{Text: m.qualified()}, {Text: ui.Truncate(m.signature(), 60), Color: "Cyan"}, {Text: m.path, Color: "DarkGray"}},
 		}
 	}
 	byName := map[string]macroDef{}
@@ -331,9 +331,9 @@ func RunRunOperation(args []string) int {
 
 	// an exact name is chosen straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
-			req.macro = it.selector
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := ui.ExactPickItem(items, pos[0]); found {
+			req.macro = it.Selector
+		} else if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			hint := "Check the spelling, or run without a filter to see every macro."
 			if !*packages {
 				hint += " For a package's macro, add --packages."
@@ -345,7 +345,7 @@ func RunRunOperation(args []string) int {
 	if req.macro == "" {
 		rows := make([][]ui.Cell, len(items))
 		for i, it := range items {
-			rows[i] = it.cells
+			rows[i] = it.Cells
 		}
 		ui.Table("Available macros", []string{"Macro", "Arguments", "File"}, rows, true)
 		fmt.Println()
@@ -364,7 +364,7 @@ func RunRunOperation(args []string) int {
 			ui.Say("Red", "Error: run-operation runs one macro at a time; choose a single ID.")
 			return 1
 		}
-		req.macro = items[ids[0]-1].selector
+		req.macro = items[ids[0]-1].Selector
 	}
 	macro := byName[req.macro]
 

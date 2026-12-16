@@ -44,7 +44,7 @@ type Project struct {
 // themselves.
 func NewDir(t testing.TB) *Project {
 	t.Helper()
-	home := t.TempDir()
+	home := realTempDir(t)
 	vars := []string{
 		"DBT_PROJECT_DIR=",
 		"DBT_PROFILES_DIR=",
@@ -52,7 +52,18 @@ func NewDir(t testing.TB) *Project {
 		"HOME=" + home,
 		"USERPROFILE=" + home,
 	}
-	return &Project{t: t, vars: vars, Root: t.TempDir(), Home: home, Env: environ(vars)}
+	return &Project{t: t, vars: vars, Root: realTempDir(t), Home: home, Env: environ(vars)}
+}
+
+// realTempDir is t.TempDir with symlinks resolved. On macOS the temp folder is under /var, a
+// symlink to /private/var, and programs started there see the /private path as their folder.
+func realTempDir(t testing.TB) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // NewProject creates a dbt project named test_project with two models: stg_orders, and fct_orders

@@ -85,12 +85,15 @@ func RunRun(args []string) int {
 	fs.Var(&req.down, "d", "also run downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "rebuild incremental models from scratch")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to use instead of the default")
+	var cliExclude string
+	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
 		return code
 	}
-	var cliExclude string
-	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
+	if cliExclude != "" {
+		req.excludes = append(req.excludes, cliExclude)
+	}
 	preflight()
 	showTip(*o, "Running a model builds it in the warehouse (as a view, table or incremental update). It does\n"+
 		"not run tests: use ezdbt test afterwards, or ezdbt build to do both in one go.")

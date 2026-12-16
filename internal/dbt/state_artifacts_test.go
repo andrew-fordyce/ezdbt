@@ -1,62 +1,54 @@
 package dbt
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"ezdbt/internal/dbttest"
 )
 
 func TestStateFolder(t *testing.T) {
-	t.Setenv("DBT_TARGET_PATH", "")
-	project := t.TempDir()
-	target := filepath.Join(project, "target")
-	if _, _, err := StateFolder(project, target); err == nil {
+	p := dbttest.NewDir(t)
+	p.Setenv()
+	target := p.Path("target")
+	if _, _, err := StateFolder(p.Root, target); err == nil {
 		t.Error("StateFolder with no manifest.json: want an error")
 	}
 
-	write := func(path, text string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(target, "manifest.json"), "{}")
-	if got, results, err := StateFolder(project, target); err != nil || got != "target" || results {
+	p.WriteFile("target/manifest.json", "{}")
+	if got, results, err := StateFolder(p.Root, target); err != nil || got != "target" || results {
 		t.Errorf("StateFolder = %q, %v, %v; want \"target\", no results", got, results, err)
 	}
-	write(filepath.Join(target, "run_results.json"), "{}")
-	if _, results, _ := StateFolder(project, target); !results {
+	p.WriteFile("target/run_results.json", "{}")
+	if _, results, _ := StateFolder(p.Root, target); !results {
 		t.Error("StateFolder with run_results.json: want results")
 	}
 
-	outside := filepath.Join(t.TempDir(), "elsewhere")
-	write(filepath.Join(outside, "manifest.json"), "{}")
-	if got, _, err := StateFolder(project, outside); err != nil || got != outside {
-		t.Errorf("StateFolder = %q, %v; want %q", got, err, outside)
+	outside := dbttest.NewDir(t)
+	outside.StateArtifacts(".", false)
+	if got, _, err := StateFolder(p.Root, outside.Root); err != nil || got != outside.Root {
+		t.Errorf("StateFolder = %q, %v; want %q", got, err, outside.Root)
 	}
 
 	baseline := filepath.Join(target, "baseline")
 	if err := SaveBaseline(target, baseline); err != nil {
 		t.Fatal(err)
 	}
-	if got, results, err := StateFolder(project, baseline); err != nil || got != filepath.Join("target", "baseline") || !results {
+	if got, results, err := StateFolder(p.Root, baseline); err != nil || got != filepath.Join("target", "baseline") || !results {
 		t.Errorf("after SaveBaseline: %q, %v, %v; want target baseline with results", got, results, err)
 	}
-	os.Remove(filepath.Join(target, "run_results.json"))
+	p.Remove("target/run_results.json")
 	if err := SaveBaseline(target, baseline); err != nil {
 		t.Fatal(err)
 	}
-	if _, results, _ := StateFolder(project, baseline); results {
+	if _, results, _ := StateFolder(p.Root, baseline); results {
 		t.Error("SaveBaseline without run_results.json: want the old one removed")
 	}
 
-	if !MovingState(project, "target") || !MovingState(project, target) {
+	if !MovingState(p.Root, "target") || !MovingState(p.Root, target) {
 		t.Error("MovingState(target): want true")
 	}
-	if MovingState(project, filepath.Join("target", "baseline")) || MovingState(project, "") {
+	if MovingState(p.Root, filepath.Join("target", "baseline")) || MovingState(p.Root, "") {
 		t.Error("MovingState(baseline or none): want false")
 	}
 }

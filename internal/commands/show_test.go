@@ -2,12 +2,11 @@ package commands
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"ezdbt/internal/dbt"
+	"ezdbt/internal/dbttest"
 	"ezdbt/internal/ui"
 )
 
@@ -57,28 +56,19 @@ func TestFailedTests(t *testing.T) {
 }
 
 func TestFindAnalyses(t *testing.T) {
-	dir := t.TempDir()
-	write := func(rel, content string) {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	p := dbttest.NewDir(t)
 	// without analysis-paths, dbt treats nothing as an analysis
-	write("dbt_project.yml", "name: p\n")
-	write("analyses/adhoc.sql", "select 1")
-	if got, err := findAnalyses(dir); err != nil || len(got) != 0 {
+	p.WriteFile("dbt_project.yml", "name: p\n")
+	p.WriteFile("analyses/adhoc.sql", "select 1")
+	if got, err := findAnalyses(p.Root); err != nil || len(got) != 0 {
 		t.Errorf("findAnalyses without analysis-paths = %+v, %v; want none", got, err)
 	}
 
-	write("dbt_project.yml", "name: p\nanalysis-paths: [\"analyses\", \"extra\", \"missing\"]\n")
-	write("analyses/finance/Revenue.SQL", "select 2")
-	write("analyses/notes.md", "not an analysis")
-	write("extra/check.sql", "select 3")
-	got, err := findAnalyses(dir)
+	p.WriteFile("dbt_project.yml", "name: p\nanalysis-paths: [\"analyses\", \"extra\", \"missing\"]\n")
+	p.WriteFile("analyses/finance/Revenue.SQL", "select 2")
+	p.WriteFile("analyses/notes.md", "not an analysis")
+	p.WriteFile("extra/check.sql", "select 3")
+	got, err := findAnalyses(p.Root)
 	if err != nil {
 		t.Fatal(err)
 	}

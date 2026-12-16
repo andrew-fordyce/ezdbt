@@ -2,18 +2,63 @@ package dbt
 
 import "testing"
 
+func depth(t *testing.T, value string) Depth {
+	t.Helper()
+	var d Depth
+	if value != "" {
+		if err := d.Set(value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d
+}
+
 func TestWithLineage(t *testing.T) {
-	var up, down Depth
-	if err := up.Set("true"); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name      string
+		selectors []string
+		up, down  string
+		want      string
+	}{
+		{"no lineage", []string{"a"}, "", "", "a"},
+		{"all upstream", []string{"a"}, "true", "", "+a"},
+		{"all downstream", []string{"a"}, "", "true", "a+"},
+		{"limited upstream puts number before plus", []string{"a"}, "2", "", "2+a"},
+		{"limited downstream puts number after plus", []string{"a"}, "", "3", "a+3"},
+		{"each selector gets both", []string{"a", "path:models/staging"}, "true", "2", "+a+2 +path:models/staging+2"},
+		{"false clears", []string{"a"}, "false", "false", "a"},
+		{"no selectors", nil, "true", "true", ""},
 	}
-	if err := down.Set("2"); err != nil {
-		t.Fatal(err)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := WithLineage(test.selectors, depth(t, test.up), depth(t, test.down))
+			if got != test.want {
+				t.Errorf("WithLineage(%q, -u=%s, -d=%s) = %q, want %q", test.selectors, test.up, test.down, got, test.want)
+			}
+		})
 	}
-	if got, want := WithLineage([]string{"a", "path:models/staging"}, up, down), "+a+2 +path:models/staging+2"; got != want {
-		t.Errorf("WithLineage = %q, want %q", got, want)
+}
+
+func TestDepthSet(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "two", ""} {
+		var d Depth
+		if err := d.Set(bad); err == nil {
+			t.Errorf("Depth.Set(%q) should fail", bad)
+		}
 	}
-	if err := up.Set("0"); err == nil {
-		t.Error("Depth.Set(\"0\") should fail")
+	tests := []struct{ value, want string }{
+		{"true", "all"},
+		{"4", "4"},
+		{"false", ""},
+	}
+	for _, test := range tests {
+		d := depth(t, test.value)
+		if got := d.String(); got != test.want {
+			t.Errorf("Depth.Set(%q).String() = %q, want %q", test.value, got, test.want)
+		}
+	}
+	var unset *Depth
+	if got := unset.String(); got != "" {
+		t.Errorf("nil Depth.String() = %q, want empty", got)
 	}
 }

@@ -1,10 +1,10 @@
 package commands
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
+
+	"ezdbt/internal/dbttest"
 )
 
 func TestRunOperationRequestArgs(t *testing.T) {
@@ -82,25 +82,16 @@ func TestArgsYAML(t *testing.T) {
 }
 
 func TestFindMacros(t *testing.T) {
-	dir := t.TempDir()
-	write := func(rel, content string) {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("dbt_project.yml", "name: proj\nmacro-paths: [\"ops\"]\n")
-	write("ops/b.sql", "{% macro zeta() %}{% endmacro %}")
-	write("ops/a.sql", "{% macro alpha(x) %}{% endmacro %}")
-	write("macros/ignored.sql", "{% macro not_in_macro_paths() %}{% endmacro %}")
-	write("dbt_packages/dbt-utils/dbt_project.yml", "name: 'dbt_utils'\n")
-	write("dbt_packages/dbt-utils/macros/star.sql",
+	p := dbttest.NewDir(t)
+	p.WriteFile("dbt_project.yml", "name: proj\nmacro-paths: [\"ops\"]\n")
+	p.WriteFile("ops/b.sql", "{% macro zeta() %}{% endmacro %}")
+	p.WriteFile("ops/a.sql", "{% macro alpha(x) %}{% endmacro %}")
+	p.WriteFile("macros/ignored.sql", "{% macro not_in_macro_paths() %}{% endmacro %}")
+	p.WriteFile("dbt_packages/dbt-utils/dbt_project.yml", "name: 'dbt_utils'\n")
+	p.WriteFile("dbt_packages/dbt-utils/macros/star.sql",
 		"{% macro star(from, except=[]) %}{% endmacro %}\n{% macro default__star(from) %}{% endmacro %}\n{% macro test_old(model) %}{% endmacro %}")
 
-	got, err := findMacros(dir, false)
+	got, err := findMacros(p.Root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +103,7 @@ func TestFindMacros(t *testing.T) {
 		t.Errorf("project macros = %q, want %q", names, want)
 	}
 
-	got, err = findMacros(dir, true)
+	got, err = findMacros(p.Root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

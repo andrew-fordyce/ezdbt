@@ -1,11 +1,11 @@
 package commands
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"ezdbt/internal/dbttest"
 )
 
 func TestSeedRequestArgs(t *testing.T) {
@@ -39,23 +39,14 @@ func TestCsvRows(t *testing.T) {
 }
 
 func TestFindSeeds(t *testing.T) {
-	dir := t.TempDir()
-	write := func(rel, content string) {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("dbt_project.yml", "name: p\nseed-paths: [\"data\"]\n")
-	write("data/ref/Country_Codes.csv", "code,name\nNZ,New Zealand\n")
-	write("data/b.CSV", "x\n1\n2\n")
-	write("data/readme.md", "not a seed")
-	write("seeds/ignored.csv", "x\n")
+	p := dbttest.NewDir(t)
+	p.WriteFile("dbt_project.yml", "name: p\nseed-paths: [\"data\"]\n")
+	p.WriteFile("data/ref/Country_Codes.csv", "code,name\nNZ,New Zealand\n")
+	p.WriteFile("data/b.CSV", "x\n1\n2\n")
+	p.WriteFile("data/readme.md", "not a seed")
+	p.WriteFile("seeds/ignored.csv", "x\n")
 
-	got, err := findSeeds(dir)
+	got, err := findSeeds(p.Root)
 	if err != nil {
 		t.Fatal(err)
 	}

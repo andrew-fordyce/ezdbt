@@ -1,11 +1,12 @@
 package commands
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"ezdbt/internal/dbttest"
 )
 
 func TestCleanRequestArgs(t *testing.T) {
@@ -18,19 +19,17 @@ func TestCleanRequestArgs(t *testing.T) {
 }
 
 func TestCleanTargetNames(t *testing.T) {
-	t.Setenv("DBT_TARGET_PATH", "")
-	dir := t.TempDir()
-	if got, want := cleanTargetNames(dir, "name: p\n"), []string{"target"}; !reflect.DeepEqual(got, want) {
+	p := dbttest.NewDir(t)
+	p.Setenv()
+	if got, want := cleanTargetNames(p.Root, "name: p\n"), []string{"target"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("default = %q, want %q", got, want)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "dbt_project.yml"), []byte("name: p\ntarget-path: build/out\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := cleanTargetNames(dir, "name: p\ntarget-path: build/out\n"), []string{"build/out"}; !reflect.DeepEqual(got, want) {
+	p.WriteFile("dbt_project.yml", "name: p\ntarget-path: build/out\n")
+	if got, want := cleanTargetNames(p.Root, "name: p\ntarget-path: build/out\n"), []string{"build/out"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("with target-path = %q, want %q", got, want)
 	}
 	yml := "name: p\nclean-targets:\n  - target\n  - dbt_packages\n"
-	if got, want := cleanTargetNames(dir, yml), []string{"target", "dbt_packages"}; !reflect.DeepEqual(got, want) {
+	if got, want := cleanTargetNames(p.Root, yml), []string{"target", "dbt_packages"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("clean-targets = %q, want %q", got, want)
 	}
 }
@@ -54,24 +53,14 @@ func TestWithin(t *testing.T) {
 }
 
 func TestInspectCleanTargets(t *testing.T) {
-	t.Setenv("DBT_TARGET_PATH", "")
-	dir := t.TempDir()
-	project := filepath.Join(dir, "project")
-	write := func(rel, content string) {
-		path := filepath.Join(project, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	p := dbttest.NewDir(t)
+	p.Setenv()
 	yml := "name: p\n"
-	write("dbt_project.yml", yml)
-	write("target/run_results.json", "{}")
-	write("target/baseline/manifest.json", "{}")
-	write("dbt_packages/dbt_utils/dbt_project.yml", "name: dbt_utils\n")
-	write("models/staging/a.sql", "select 1")
+	p.WriteFile("dbt_project.yml", yml)
+	p.WriteFile("target/run_results.json", "{}")
+	p.WriteFile("target/baseline/manifest.json", "{}")
+	p.WriteFile("dbt_packages/dbt_utils/dbt_project.yml", "name: dbt_utils\n")
+	p.WriteFile("models/staging/a.sql", "select 1")
 
 	tracked := func(path string) int {
 		if filepath.Base(path) == "dbt_packages" {
@@ -79,7 +68,7 @@ func TestInspectCleanTargets(t *testing.T) {
 		}
 		return 0
 	}
-	got := inspectCleanTargets(project, yml, []string{"target", "dbt_packages", "models/staging", ".", "../elsewhere", "logs"}, tracked)
+	got := inspectCleanTargets(p.Root, yml, []string{"target", "dbt_packages", "models/staging", ".", "../elsewhere", "logs"}, tracked)
 	summary := map[string]string{}
 	for _, c := range got {
 		var keys []string

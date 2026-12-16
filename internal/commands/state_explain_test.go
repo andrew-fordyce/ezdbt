@@ -1,11 +1,11 @@
 package commands
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"ezdbt/internal/dbttest"
 )
 
 func TestStateExplainRequestArgs(t *testing.T) {
@@ -60,24 +60,13 @@ func TestDecisionColor(t *testing.T) {
 }
 
 func TestFindStateLogFiles(t *testing.T) {
-	dir := t.TempDir()
-	stateDir := filepath.Join(dir, "logs", "state")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name string, mod time.Time) {
-		path := filepath.Join(stateDir, name)
-		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		os.Chtimes(path, mod, mod)
-	}
+	p := dbttest.NewDir(t)
 	now := time.Now()
-	write("responses_1.jsonl", now.Add(-time.Hour))
-	write("responses_2.jsonl", now)
-	write("notes.txt", now) // not .jsonl, left out
+	p.WriteFileAt("logs/state/responses_1.jsonl", "{}", now.Add(-time.Hour))
+	p.WriteFileAt("logs/state/responses_2.jsonl", "{}", now)
+	p.WriteFileAt("logs/state/notes.txt", "{}", now) // not .jsonl, left out
 
-	got := findStateLogFiles(dir)
+	got := findStateLogFiles(p.Root)
 	if len(got) != 2 {
 		t.Fatalf("findStateLogFiles returned %d files, want 2: %+v", len(got), got)
 	}

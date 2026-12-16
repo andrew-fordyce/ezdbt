@@ -1,13 +1,13 @@
 package commands
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"ezdbt/internal/dbt"
+	"ezdbt/internal/dbttest"
 )
 
 func TestCloneRequestArgs(t *testing.T) {
@@ -27,16 +27,12 @@ func TestCloneRequestArgs(t *testing.T) {
 }
 
 func TestStateMaterializations(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "manifest.json")
-	manifest := `{"metadata": {}, "nodes": {
+	path := dbttest.NewDir(t).WriteFile("manifest.json", `{"metadata": {}, "nodes": {
 		"model.shop.stg_orders": {"resource_type": "model", "name": "stg_orders", "package_name": "shop", "config": {"materialized": "table"}},
 		"model.shop.Orders_View": {"resource_type": "model", "name": "Orders_View", "package_name": "shop", "config": {"materialized": "view"}},
 		"model.other.pkg_model": {"resource_type": "model", "name": "pkg_model", "package_name": "other", "config": {"materialized": "table"}},
 		"test.shop.not_null_x": {"resource_type": "test", "name": "not_null_x", "package_name": "shop", "config": {"materialized": "test"}}
-	}}`
-	if err := os.WriteFile(path, []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	}}`)
 	got, err := stateMaterializations(path, "shop")
 	if err != nil {
 		t.Fatal(err)
@@ -59,18 +55,9 @@ func TestStateMaterializations(t *testing.T) {
 }
 
 func TestFindStateFolders(t *testing.T) {
-	dir := t.TempDir()
-	write := func(rel string, mod time.Time) {
-		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		os.Chtimes(path, mod, mod)
-	}
-	t.Setenv("DBT_TARGET_PATH", "")
+	p := dbttest.NewDir(t)
+	p.Setenv()
+	write := func(rel string, mod time.Time) { p.WriteFileAt(rel, "{}", mod) }
 	now := time.Now()
 	write("dbt_project.yml", now)
 	write("target/manifest.json", now)                      // your own artifacts
@@ -82,7 +69,7 @@ func TestFindStateFolders(t *testing.T) {
 	write("a/b/c/d/manifest.json", now) // too deep
 
 	var got []string
-	for _, c := range findStateFolders(dir) {
+	for _, c := range findStateFolders(p.Root) {
 		got = append(got, filepath.ToSlash(c.dir))
 	}
 	if want := []string{"prod-artifacts", "target/prod"}; !reflect.DeepEqual(got, want) {

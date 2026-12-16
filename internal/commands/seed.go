@@ -210,7 +210,7 @@ func RunSeed(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	seeds, err := findSeeds(projectDir)
 	if err != nil {
@@ -224,9 +224,9 @@ func RunSeed(args []string) int {
 
 	// an exact name loads straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
+		if it, found := dbt.ExactItem(list.items, pos[0]); found {
 			req.selectors = []string{it.selector}
-		} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -262,7 +262,7 @@ func RunSeed(args []string) int {
 			return 0
 		}
 		for _, id := range ids {
-			req.selectors = append(req.selectors, list.items[id-1].selector)
+			req.selectors = append(req.selectors, list.items[id-1].Selector)
 		}
 	}
 

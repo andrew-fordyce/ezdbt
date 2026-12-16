@@ -106,7 +106,7 @@ func RunLint(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 	requireDbtV2("lint")
 
 	if !req.changed {

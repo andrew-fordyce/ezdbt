@@ -3,13 +3,14 @@ package commands
 import (
 	"reflect"
 	"testing"
+	"ezdbt/internal/dbt"
 )
 
 func TestListRequestArgs(t *testing.T) {
 	if got, want := (listRequest{}).args(), []string{"ls", "--output", "json"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}
-	var down depth
+	var down dbt.Depth
 	if err := down.Set("2"); err != nil {
 		t.Fatal(err)
 	}

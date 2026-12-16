@@ -393,7 +393,7 @@ func RunFreshness(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	switch major := dbt.MajorVersion(); {
 	case major >= 2:
@@ -412,7 +412,7 @@ func RunFreshness(args []string) int {
 		wantModels = false
 	}
 
-	var items []pickItem
+	var items []dbt.Item
 	typeCell := func(t string) ui.Cell { return ui.Cell{Text: t, Color: listTypeColor[t]} }
 
 	// one row per source, or with --tables one row per source table
@@ -427,21 +427,21 @@ func RunFreshness(args []string) int {
 				configs[i] = s.tableFreshness(t)
 				if *tables {
 					full := s.name + "." + t.name
-					items = append(items, pickItem{
-						name:     full,
-						selector: "source:" + full,
-						search:   full + " " + s.path,
-						cells: []ui.Cell{typeCell("source"), {Text: full},
+					items = append(items, dbt.Item{
+						Name:     full,
+						Selector: "source:" + full,
+						Search:   full + " " + s.path,
+						Detail: []ui.Cell{typeCell("source"), {Text: full},
 							{Text: describeFreshness(configs[i : i+1]), Color: "Cyan"}, {Text: s.path, Color: "DarkGray"}},
 					})
 				}
 			}
 			if !*tables {
-				items = append(items, pickItem{
-					name:     s.name,
-					selector: "source:" + s.name,
-					search:   s.name + " " + s.path,
-					cells: []ui.Cell{typeCell("source"), {Text: s.name}, {Text: strconv.Itoa(len(s.tables)), Color: "DarkGray"},
+				items = append(items, dbt.Item{
+					Name:     s.name,
+					Selector: "source:" + s.name,
+					Search:   s.name + " " + s.path,
+					Detail: []ui.Cell{typeCell("source"), {Text: s.name}, {Text: strconv.Itoa(len(s.tables)), Color: "DarkGray"},
 						{Text: describeFreshness(configs), Color: "Cyan"}, {Text: s.path, Color: "DarkGray"}},
 				})
 			}
@@ -472,11 +472,11 @@ func RunFreshness(args []string) int {
 			if !*tables {
 				cells = append(cells, ui.Cell{})
 			}
-			items = append(items, pickItem{
-				name:     m.name,
-				selector: m.name,
-				search:   m.name + " " + m.path,
-				cells:    append(cells, ui.Cell{Text: m.rules, Color: "Cyan"}, ui.Cell{Text: m.path, Color: "DarkGray"}),
+			items = append(items, dbt.Item{
+				Name:     m.name,
+				Selector: m.name,
+				Search:   m.name + " " + m.path,
+				Detail:   append(cells, ui.Cell{Text: m.rules, Color: "Cyan"}, ui.Cell{Text: m.path, Color: "DarkGray"}),
 			})
 		}
 	}
@@ -507,9 +507,9 @@ func RunFreshness(args []string) int {
 
 	// an exact name is checked straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
-			req.selectors = []string{it.selector}
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := dbt.ExactItem(items, pos[0]); found {
+			req.selectors = []string{it.Selector}
+		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -543,7 +543,7 @@ func RunFreshness(args []string) int {
 			return 0
 		}
 		for _, id := range ids {
-			req.selectors = append(req.selectors, items[id-1].selector)
+			req.selectors = append(req.selectors, items[id-1].Selector)
 		}
 	}
 

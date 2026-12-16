@@ -301,7 +301,7 @@ func RunShow(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	if *info {
 		return showInfo(req, pos, projectDir, inProjectRoot)
@@ -342,22 +342,22 @@ func RunShow(args []string) int {
 	}
 
 	// an exact name is chosen straight away; any other text narrows the list to pick from
-	var picked pickItem
+	var picked dbt.Item
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
+		if it, found := dbt.ExactItem(items, pos[0]); found {
 			picked = it
 		} else if name, isPython := python[strings.ToLower(pos[0])]; isPython {
 			built := req
 			built.inline = builtSQL(name)
 			ui.Fail(fmt.Sprintf("Error: %s is a Python model, and dbt show only runs SQL. Aborting.", name),
 				"To see the table it last built, run: "+ui.DisplayCommand(built.args()))
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no model, analysis or failed test matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see everything there is to preview.")
 		}
 	}
 
-	if picked.selector == "" {
+	if picked.Selector == "" {
 		if len(items) > 100 {
 			ui.Say("Yellow", fmt.Sprintf("Warning: %d models, analyses and tests listed. Pass text to filter the list.", len(items)))
 		}
@@ -373,7 +373,7 @@ func RunShow(args []string) int {
 			return code
 		}
 	}
-	req.selector = picked.selector
+	req.selector = picked.Selector
 
 	fmt.Println()
 	ui.Say("DarkGray", "Command to execute:")
@@ -399,7 +399,7 @@ func RunShow(args []string) int {
 			return 0
 		}
 	case answer == "t" && picked.kind == "model":
-		req.inline = builtSQL(picked.selector)
+		req.inline = builtSQL(picked.Selector)
 		fmt.Println()
 		ui.Say("DarkGray", "Command to execute:")
 		ui.Say("DarkGray", ui.DisplayCommand(req.args()))
@@ -444,9 +444,9 @@ func showInfo(req showRequest, pos []string, projectDir string, inProjectRoot bo
 	if len(pos) == 1 {
 		// the docs write views as dbt.models or dbt_rt.run_results; dbt show takes just the name
 		name := strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(pos[0]), "dbt_rt."), "dbt.")
-		if it, found := exactItem(items, name); found {
-			req.info = it.selector
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := dbt.ExactItem(items, name); found {
+			req.info = it.Selector
+		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no Information Schema view matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run ezdbt show --info without a filter to see every view.")
 		}

@@ -30,7 +30,7 @@ import (
 // listRequest is one `dbt ls`: what to start from and which resource types to list.
 type listRequest struct {
 	selectors []string // model names to follow lineage from (empty = the whole project)
-	up, down  depth
+	up, down  dbt.Depth
 	types     []string // dbt resource types, e.g. model, test
 	exclude   string
 	target    string
@@ -40,7 +40,7 @@ type listRequest struct {
 func (r listRequest) args() []string {
 	args := []string{"ls"}
 	if len(r.selectors) > 0 {
-		args = append(args, "--select", withLineage(r.selectors, r.up, r.down))
+		args = append(args, "--select", dbt.WithLineage(r.selectors, r.up, r.down))
 	}
 	for _, t := range r.types {
 		args = append(args, "--resource-type", t)
@@ -168,7 +168,7 @@ func RunList(args []string) int {
 	if len(pos) == 1 {
 		filter = pos[0]
 	}
-	lineage := req.up.set || req.down.set
+	lineage := req.up.Set || req.down.Set
 	if lineage && filter == "" {
 		ui.Fail("Error: -u and -d need a model to start from. Aborting.",
 			"Example: ezdbt list stg_orders -d")
@@ -192,11 +192,11 @@ func RunList(args []string) int {
 		if err != nil {
 			ui.Fail("Error: could not read dbt models. Aborting.", err.Error())
 		}
-		items := modelItems(files)
-		if it, found := exactItem(items, filter); found {
-			items = []pickItem{it}
+		items := dbt.ModelItems(files)
+		if it, found := dbt.ExactItem(items, filter); found {
+			items = []dbt.Item{it}
 		} else {
-			items = filterItems(items, filter)
+			items = dbt.FilterItems(items, filter)
 		}
 		if len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no model matches '%s'. Aborting.", filter),
@@ -273,8 +273,8 @@ func RunList(args []string) int {
 	if lineage && counts["model"] > 0 {
 		fmt.Println()
 		fmt.Print("To build these models and run their tests: ")
-		ui.Say("Magenta", ui.DisplayCommand([]string{"build", "--select", withLineage(req.selectors, req.up, req.down)}))
-		if cwd, _ := os.Getwd(); !samePath(cwd, projectDir) {
+		ui.Say("Magenta", ui.DisplayCommand([]string{"build", "--select", dbt.WithLineage(req.selectors, req.up, req.down)}))
+		if cwd, _ := os.Getwd(); !dbt.SamePath(cwd, projectDir) {
 			ui.Say("DarkGray", "(from "+projectDir+")")
 		}
 	} else if filter != "" && counts["model"] > 0 {

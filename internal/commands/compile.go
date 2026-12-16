@@ -25,7 +25,7 @@ import (
 // compileRequest is one `dbt compile`: what was chosen and the options that go with it.
 type compileRequest struct {
 	selectors []string // model names, path:dir with --dir, or state: selectors with --state
-	up, down  depth
+	up, down  dbt.Depth
 	exclude   string
 	target    string
 	state     string // the --state folder
@@ -33,7 +33,7 @@ type compileRequest struct {
 
 // args is the dbt compile command line.
 func (r compileRequest) args() []string {
-	args := []string{"compile", "--select", withLineage(r.selectors, r.up, r.down)}
+	args := []string{"compile", "--select", dbt.WithLineage(r.selectors, r.up, r.down)}
 	if r.state != "" {
 		args = append(args, "--state", r.state)
 	}
@@ -48,7 +48,7 @@ func (r compileRequest) args() []string {
 
 // listArgs is the 'l' preview: dbt ls for the same selection, listing the models that would compile.
 func (r compileRequest) listArgs() []string {
-	args := []string{"ls", "--select", withLineage(r.selectors, r.up, r.down), "--resource-type", "model"}
+	args := []string{"ls", "--select", dbt.WithLineage(r.selectors, r.up, r.down), "--resource-type", "model"}
 	if r.state != "" {
 		args = append(args, "--state", r.state)
 	}
@@ -66,7 +66,7 @@ func RunCompile(args []string) int {
 	fs, o := flagsFor("compile", "[model | text-filter]")
 	var req compileRequest
 	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
-	var state stateFlag
+	var state dbt.StateFlag
 	fs.Var(&state, "state", "pick dbt's state: and result: selectors instead of models (--state=DIR to compare with DIR, not target/)")
 	fs.Var(&req.up, "u", "also compile upstream parents (-u=N for N generations)")
 	fs.Var(&req.down, "d", "also compile downstream children (-d=N for N generations)")
@@ -88,10 +88,10 @@ func RunCompile(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	var list modelList
-	if state.set {
+	if state.Enabled {
 		if *dirs {
 			ui.Fail("Error: --dir and --state can't be used together. Aborting.")
 		}
@@ -117,9 +117,9 @@ func RunCompile(args []string) int {
 
 	// an exact name compiles straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
-			req.selectors = []string{it.selector}
-		} else if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+		if it, found := dbt.ExactItem(list.items, pos[0]); found {
+			req.selectors = []string{it.Selector}
+		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -149,7 +149,7 @@ func RunCompile(args []string) int {
 			return 0
 		}
 		for _, id := range ids {
-			req.selectors = append(req.selectors, list.items[id-1].selector)
+			req.selectors = append(req.selectors, list.items[id-1].Selector)
 		}
 	}
 
@@ -161,7 +161,7 @@ func RunCompile(args []string) int {
 	}
 	fmt.Println()
 
-	moving := movingState(projectDir, req.state)
+	moving := dbt.MovingState(projectDir, req.state)
 	question := "Input 'y' to compile, 'l' to list the models first (dbt ls), or 'q' to quit"
 	if moving {
 		question = "Input 'y' to compile, or 'q' to quit"

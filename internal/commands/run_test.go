@@ -1,12 +1,13 @@
 package commands
 
 import (
+	"ezdbt/internal/dbt"
 	"reflect"
 	"testing"
 )
 
 func TestRunRequestArgs(t *testing.T) {
-	var down depth
+	var down dbt.Depth
 	if err := down.Set("true"); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"ezdbt/internal/dbt"
 	"slices"
 	"testing"
 )
@@ -10,8 +11,11 @@ func TestDocsRequestArgs(t *testing.T) {
 	if got := whole.generateArgs(); slices.Contains(got, "--select") || !slices.Contains(got, "--empty-catalog") || !slices.Contains(got, "tag:slow") {
 		t.Errorf("whole project generateArgs = %q, want no --select, with --exclude and --empty-catalog", got)
 	}
-
-	picked := docsRequest{selectors: []string{"a", "b"}, up: depth{set: true}, target: "prod", port: 8081, noBrowser: true}
+	var up dbt.Depth
+	if err := up.Set("true"); err != nil {
+		t.Fatal(err)
+	}
+	picked := docsRequest{selectors: []string{"a", "b"}, up: up, target: "prod", port: 8081, noBrowser: true}
 	want := []string{"docs", "generate", "--select", "+a +b", "--target", "prod"}
 	if got := picked.generateArgs(); !slices.Equal(got, want) {
 		t.Errorf("generateArgs = %q, want %q", got, want)

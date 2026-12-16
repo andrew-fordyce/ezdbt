@@ -90,7 +90,7 @@ func RunFormat(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	requireDbtV2("format")
 
@@ -189,9 +189,9 @@ func sqlPathList(projectDir string, dirs bool) modelList {
 	list := listModels(files, dirs)
 	for i := range list.items {
 		if dirs {
-			list.items[i].selector = strings.TrimPrefix(list.items[i].selector, "path:")
+			list.items[i].Selector = strings.TrimPrefix(list.items[i].Selector, "path:")
 		} else {
-			list.items[i].selector = files[i].Path
+			list.items[i].Selector = files[i].Path
 		}
 	}
 	return list
@@ -203,10 +203,10 @@ func sqlPathList(projectDir string, dirs bool) modelList {
 // chosen or the input was wrong; code is then the exit code to return.
 func pickPaths(list modelList, pos []string, verb string) (paths []string, picked bool, code int) {
 	if len(pos) == 1 {
-		if it, found := exactItem(list.items, pos[0]); found {
-			return []string{it.selector}, true, 0
+		if it, found := dbt.ExactItem(list.items, pos[0]); found {
+			return []string{it.Selector}, true, 0
 		}
-		if list.items = filterItems(list.items, pos[0]); len(list.items) == 0 {
+		if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
 		}
@@ -239,7 +239,7 @@ func pickPaths(list modelList, pos []string, verb string) (paths []string, picke
 		return nil, false, 0
 	}
 	for _, id := range ids {
-		paths = append(paths, list.items[id-1].selector)
+		paths = append(paths, list.items[id-1].Selector)
 	}
 	return paths, true, 0
 }

@@ -302,7 +302,7 @@ func RunRunOperation(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	macros, err := findMacros(projectDir, *packages)
 	if err != nil {
@@ -331,9 +331,9 @@ func RunRunOperation(args []string) int {
 
 	// an exact name is chosen straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
-			req.macro = it.selector
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := dbt.ExactItem(items, pos[0]); found {
+			req.macro = it.Selector
+		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
 			hint := "Check the spelling, or run without a filter to see every macro."
 			if !*packages {
 				hint += " For a package's macro, add --packages."

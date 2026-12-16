@@ -198,7 +198,7 @@ func RunSnapshot(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	defs, err := findSnapshots(projectDir)
 	if err != nil {
@@ -208,21 +208,21 @@ func RunSnapshot(args []string) int {
 		ui.Fail("Error: no snapshots found in the project's snapshot-paths. Aborting.",
 			"Snapshots are {% snapshot name %} blocks in .sql files (or snapshots: entries with a relation: in YAML).")
 	}
-	items := make([]pickItem, len(defs))
+	items := make([]dbt.Item, len(defs))
 	for i, d := range defs {
-		items[i] = pickItem{
-			name:     d.name,
-			selector: d.name,
-			search:   d.name + " " + d.source + " " + d.path,
-			cells:    []ui.Cell{{Text: d.name}, {Text: d.source, Color: "Cyan"}, {Text: d.path, Color: "DarkGray"}},
+		items[i] = dbt.Item{
+			Name:     d.name,
+			Selector: d.name,
+			Search:   d.name + " " + d.source + " " + d.path,
+			Cells:    []ui.Cell{{Text: d.name}, {Text: d.source, Color: "Cyan"}, {Text: d.path, Color: "DarkGray"}},
 		}
 	}
 
 	// an exact name is taken straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := exactItem(items, pos[0]); found {
-			req.selectors = []string{it.selector}
-		} else if items = filterItems(items, pos[0]); len(items) == 0 {
+		if it, found := dbt.ExactItem(items, pos[0]); found {
+			req.selectors = []string{it.Selector}
+		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no snapshot matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see every snapshot.")
 		}
@@ -231,7 +231,7 @@ func RunSnapshot(args []string) int {
 	if req.selectors == nil {
 		rows := make([][]ui.Cell, len(items))
 		for i, it := range items {
-			rows[i] = it.cells
+			rows[i] = it.Detail
 		}
 		ui.Table("Available snapshots", []string{"Snapshot", "Snapshot of", "File"}, rows, true)
 		fmt.Println()
@@ -253,7 +253,7 @@ func RunSnapshot(args []string) int {
 			return 0
 		}
 		for _, id := range ids {
-			req.selectors = append(req.selectors, items[id-1].selector)
+			req.selectors = append(req.selectors, items[id-1].Selector)
 		}
 	}
 

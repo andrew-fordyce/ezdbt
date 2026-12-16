@@ -216,7 +216,7 @@ func RunDebug(args []string) int {
 	dbt.WorkDir = projectDir
 	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
 	cwd, _ := os.Getwd()
-	inProjectRoot := samePath(cwd, projectDir)
+	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
 	// read the targets to pick from; if that isn't possible, dbt debug itself is the best way to see why
 	var profile dbtProfile

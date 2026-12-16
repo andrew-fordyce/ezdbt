@@ -169,7 +169,7 @@ func ResolveSelectionNew(input string, limit int) (Select []SelectString, Exclud
 		if strings.HasSuffix(rest, "+") {
 			before := rest
 			rest = strings.TrimRight(rest, "+")
-			suffix = before[len(before)-len(rest):]
+			suffix = before[len(rest):]
 		}
 
 		if m := rangeToken.FindStringSubmatch(rest); m != nil {

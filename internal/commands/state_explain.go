@@ -72,7 +72,7 @@ func parseStateExplain(out string) []stateExplainResult {
 
 // name is the node without its resource type and package, e.g. "customers" or
 // "orders.test_order_items_compute_to_bools_correctly".
-func (r stateExplainResult) name() string { return resultName(r.UniqueID) }
+func (r stateExplainResult) name() string { return dbt.ResultName(r.UniqueID) }
 
 // decisionColor is the colour a decision is shown in: skipped (cheaper, nothing went wrong) is
 // muted, executed stands out, cloned is called out separately, and anything dbt State explain
@@ -199,24 +199,24 @@ func RunStateExplain(args []string) int {
 		return 0
 	}
 
-	items := make([]dbt.Item, len(results))
+	items := make([]ui.PickItem, len(results))
 	for i, r := range results {
-		items[i] = dbt.Item{
+		items[i] = ui.PickItem{
 			Name:     r.name(),
 			Selector: r.name(),
 			Search:   r.name() + " " + r.UniqueID + " " + r.Decision,
-			Detail:    []ui.Cell{{Text: r.Decision, Color: decisionColor(r.Decision)}, {Text: r.name()}, {Text: ui.Truncate(r.Reason, 70), Color: "DarkGray"}},
+			Cells:    []ui.Cell{{Text: r.Decision, Color: decisionColor(r.Decision)}, {Text: r.name()}, {Text: ui.Truncate(r.Reason, 70), Color: "DarkGray"}},
 		}
 	}
 
 	// an exact node name shows its line, then goes straight to the --verbose breakdown
 	if len(pos) == 1 {
-		if it, found := dbt.ExactItem(items, pos[0]); found {
+		if it, found := ui.ExactPickItem(items, pos[0]); found {
 			fmt.Println()
-			ui.Table("State decision", []string{"Decision", "Node", "Reason"}, [][]ui.Cell{it.Detail}, false)
+			ui.Table("State decision", []string{"Decision", "Node", "Reason"}, [][]ui.Cell{it.Cells}, false)
 			return explainVerbose(req, it.Selector, projectDir, inProjectRoot)
 		}
-		if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
+		if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no node matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see every node's decision.")
 		}
@@ -225,7 +225,7 @@ func RunStateExplain(args []string) int {
 	fmt.Println()
 	rows := make([][]ui.Cell, len(items))
 	for i, it := range items {
-		rows[i] = it.Detail
+		rows[i] = it.Cells
 	}
 	ui.Table("State decisions", []string{"Decision", "Node", "Reason"}, rows, true)
 	fmt.Println()

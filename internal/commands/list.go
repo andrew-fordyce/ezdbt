@@ -17,7 +17,6 @@
 package commands
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -54,100 +53,9 @@ func (r listRequest) args() []string {
 	return append(args, "--output", "json")
 }
 
-// resourceTypes turns --type text like "models, test" into dbt's singular resource type names.
-func resourceTypes(s string) []string {
-	plural := map[string]string{
-		"models": "model", "tests": "test", "seeds": "seed", "snapshots": "snapshot",
-		"sources": "source", "exposures": "exposure", "metrics": "metric", "analyses": "analysis",
-		"unit_tests": "unit_test", "semantic_models": "semantic_model", "saved_queries": "saved_query",
-	}
-	var types []string
-	for _, t := range strings.Split(s, ",") {
-		t = strings.ToLower(strings.TrimSpace(t))
-		if singular, ok := plural[t]; ok {
-			t = singular
-		}
-		if t != "" {
-			types = append(types, t)
-		}
-	}
-	return types
-}
-
-// listNode is one thing dbt ls listed.
-type listNode struct {
-	Type string `json:"resource_type"`
-	Name string `json:"name"`
-	Path string `json:"original_file_path"`
-}
-
-// parseListOutput picks the listed nodes out of dbt ls --output json. Anything else dbt printed
-// (log lines, errors) comes back as other, so it can be shown if dbt failed. Copes with log
-// timestamps before the JSON and with DBT_LOG_FORMAT=json, where each result is wrapped in a log event.
-func parseListOutput(out string) (nodes []listNode, other []string) {
-	for _, line := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if text, ok := listJSON(line); ok {
-			var n listNode
-			if json.Unmarshal([]byte(text), &n) == nil && n.Type != "" && n.Name != "" {
-				nodes = append(nodes, n)
-				continue
-			}
-		}
-		other = append(other, line)
-	}
-	return nodes, other
-}
-
-// listJSON is the JSON object on one line of dbt ls --output json, without any log timestamp before
-// it, and unwrapped from its log event when DBT_LOG_FORMAT=json.
-func listJSON(line string) (string, bool) {
-	i := strings.Index(line, "{")
-	if i < 0 {
-		return "", false
-	}
-	text := line[i:]
-	var event struct {
-		Data struct {
-			Msg string `json:"msg"`
-		} `json:"data"`
-	}
-	if json.Unmarshal([]byte(text), &event) == nil && strings.HasPrefix(event.Data.Msg, "{") {
-		text = event.Data.Msg
-	}
-	return text, true
-}
-
-// listTypeOrder sorts the listing: what's built first, then what checks it, then what feeds or uses it.
-var listTypeOrder = []string{"model", "seed", "snapshot", "test", "unit_test", "source", "exposure", "analysis"}
-
-func listTypeRank(t string) int {
-	for i, o := range listTypeOrder {
-		if o == t {
-			return i
-		}
-	}
-	return len(listTypeOrder)
-}
-
 var listTypeColor = map[string]string{
 	"model": "Cyan", "seed": "Green", "snapshot": "Blue", "test": "Yellow", "unit_test": "Yellow",
 	"source": "Magenta",
-}
-
-// typePlural is "1 model", "2 models", "2 analyses", "2 saved_queries".
-func typePlural(t string, n int) string {
-	switch {
-	case n == 1:
-		return t
-	case strings.HasSuffix(t, "is"):
-		return strings.TrimSuffix(t, "is") + "es"
-	case strings.HasSuffix(t, "y"):
-		return strings.TrimSuffix(t, "y") + "ies"
-	}
-	return t + "s"
 }
 
 // RunList is `ezdbt list [model | text-filter] [options]`. Returns the exit code.
@@ -163,12 +71,12 @@ func RunList(args []string) int {
 	if !ok {
 		return code
 	}
-	req.types = resourceTypes(*typeList)
+	req.types = dbt.ResourceTypes(*typeList)
 	filter := ""
 	if len(pos) == 1 {
 		filter = pos[0]
 	}
-	lineage := req.up.Set || req.down.Set
+	lineage := req.up.String() != "" || req.down.String() != ""
 	if lineage && filter == "" {
 		ui.Fail("Error: -u and -d need a model to start from. Aborting.",
 			"Example: ezdbt list stg_orders -d")
@@ -192,7 +100,7 @@ func RunList(args []string) int {
 		if err != nil {
 			ui.Fail("Error: could not read dbt models. Aborting.", err.Error())
 		}
-		items := dbt.ModelItems(files)
+		items := dbt.Models(files)
 		if it, found := dbt.ExactItem(items, filter); found {
 			items = []dbt.Item{it}
 		} else {
@@ -203,13 +111,13 @@ func RunList(args []string) int {
 				"Check the spelling, or run ezdbt list without -u / -d to search tests, seeds and sources too.")
 		}
 		for _, it := range items {
-			req.selectors = append(req.selectors, it.selector)
+			req.selectors = append(req.selectors, it.Selector)
 		}
 	}
 
 	ui.Say("DarkGray", ui.DisplayCommand(req.args()))
 	out, exit := dbt.DbtCode(req.args()...)
-	nodes, other := parseListOutput(out)
+	nodes, other := dbt.ParseListOutput(out)
 	if exit != 0 {
 		fmt.Println()
 		for _, line := range other {
@@ -243,7 +151,7 @@ func RunList(args []string) int {
 	}
 
 	sort.SliceStable(nodes, func(i, j int) bool {
-		if a, b := listTypeRank(nodes[i].Type), listTypeRank(nodes[j].Type); a != b {
+		if a, b := dbt.ResourceTypeRank(nodes[i].Type), dbt.ResourceTypeRank(nodes[j].Type); a != b {
 			return a < b
 		}
 		if nodes[i].Type != nodes[j].Type {
@@ -265,7 +173,7 @@ func RunList(args []string) int {
 
 	var summary []string
 	for _, t := range order {
-		summary = append(summary, fmt.Sprintf("%d %s", counts[t], typePlural(t, counts[t])))
+		summary = append(summary, fmt.Sprintf("%d %s", counts[t], dbt.ResourceTypePlural(t, counts[t])))
 	}
 	ui.Say("Gray", strings.Join(summary, ", "))
 

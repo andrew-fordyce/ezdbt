@@ -208,9 +208,9 @@ func RunSnapshot(args []string) int {
 		ui.Fail("Error: no snapshots found in the project's snapshot-paths. Aborting.",
 			"Snapshots are {% snapshot name %} blocks in .sql files (or snapshots: entries with a relation: in YAML).")
 	}
-	items := make([]dbt.Item, len(defs))
+	items := make([]ui.PickItem, len(defs))
 	for i, d := range defs {
-		items[i] = dbt.Item{
+		items[i] = ui.PickItem{
 			Name:     d.name,
 			Selector: d.name,
 			Search:   d.name + " " + d.source + " " + d.path,
@@ -220,9 +220,9 @@ func RunSnapshot(args []string) int {
 
 	// an exact name is taken straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
-		if it, found := dbt.ExactItem(items, pos[0]); found {
+		if it, found := ui.ExactPickItem(items, pos[0]); found {
 			req.selectors = []string{it.Selector}
-		} else if items = dbt.FilterItems(items, pos[0]); len(items) == 0 {
+		} else if items = ui.FilterPickItems(items, pos[0]); len(items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no snapshot matches '%s'. Aborting.", pos[0]),
 				"Check the spelling, or run without a filter to see every snapshot.")
 		}
@@ -231,7 +231,7 @@ func RunSnapshot(args []string) int {
 	if req.selectors == nil {
 		rows := make([][]ui.Cell, len(items))
 		for i, it := range items {
-			rows[i] = it.Detail
+			rows[i] = it.Cells
 		}
 		ui.Table("Available snapshots", []string{"Snapshot", "Snapshot of", "File"}, rows, true)
 		fmt.Println()

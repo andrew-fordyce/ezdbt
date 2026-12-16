@@ -149,7 +149,7 @@ func RunPassthrough(name string, args []string) int {
 	return 0
 }
 
-// // RunRpc explains that dbt rpc is retired, rather than passing it through.
+// RunRpc explains that dbt rpc is retired, rather than passing it through.
 func RunRpc(args []string) int {
 	fmt.Println()
 	ui.Say("Yellow", "dbt rpc was the old long-running RPC server for compiling and running queries; it was")

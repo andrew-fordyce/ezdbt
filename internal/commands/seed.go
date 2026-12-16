@@ -162,9 +162,10 @@ func seedList(seeds []seedFile, dirs bool) modelList {
 		for i, s := range seeds {
 			files[i] = dbt.File{Path: s.path, Directory: s.dir, Model: s.name}
 		}
-		return modelList{dirItems(files), "directory", "directories", []string{"Directory", "Seeds"}}
+		return modelList{items: dbt.Dirs(files), singular: "directory", plural: "directories", headers: []string{"Directory", "Seeds"}}
 	}
-	items := make([]pickItem, len(seeds))
+	items := make([]dbt.Item, len(seeds))
+	extraCells := make([][]ui.Cell, len(seeds))
 	for i, s := range seeds {
 		rows := "?"
 		if s.rows >= 0 {
@@ -174,14 +175,15 @@ func seedList(seeds []seedFile, dirs bool) modelList {
 		if s.size > largeSeed {
 			sizeColor = "Yellow"
 		}
-		items[i] = pickItem{
-			name:     s.name,
-			selector: s.name,
-			search:   s.name + " " + s.path,
-			cells:    []ui.Cell{{Text: s.name}, {Text: rows, Color: "Cyan"}, {Text: fileSize(s.size), Color: sizeColor}, {Text: s.dir, Color: "DarkGray"}},
+		items[i] = dbt.Item{
+			Name:     s.name,
+			Selector: s.name,
+			Search:   s.name + " " + s.path,
+			Detail:   s.dir,
 		}
+		extraCells[i] = []ui.Cell{{Text: rows, Color: "Cyan"}, {Text: fileSize(s.size), Color: sizeColor}}
 	}
-	return modelList{items, "seed", "seeds", []string{"Seed", "Rows", "Size", "Directory"}}
+	return modelList{items: items, singular: "seed", plural: "seeds", headers: []string{"Seed", "Rows", "Size", "Directory"}, extraCells: extraCells}
 }
 
 // RunSeed is `ezdbt seed [seed | text-filter] [options]`. Returns the exit code.
@@ -225,7 +227,7 @@ func RunSeed(args []string) int {
 	// an exact name loads straight away; any other text narrows the list to pick from
 	if len(pos) == 1 {
 		if it, found := dbt.ExactItem(list.items, pos[0]); found {
-			req.selectors = []string{it.selector}
+			req.selectors = []string{it.Selector}
 		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")

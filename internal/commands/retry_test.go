@@ -1,15 +1,14 @@
 package commands
 
 import (
-	"os"
-	"path/filepath"
+	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
+
+	"ezdbt/internal/dbt"
 )
 
 func TestRunResultsRetryRows(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "run_results.json")
 	data := `{
   "metadata": {"generated_at": "2026-11-30T09:00:00.123456Z"},
   "args": {"which": "build", "invocation_command": "dbt build --select stg_orders+"},
@@ -21,17 +20,11 @@ func TestRunResultsRetryRows(t *testing.T) {
     {"unique_id": "source.proj.crm.customers", "status": "runtime error", "message": "Database Error"}
   ]
 }`
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+	var rr dbt.RunResults
+	if err := json.Unmarshal([]byte(data), &rr); err != nil {
 		t.Fatal(err)
 	}
-	rr, ok := readRunResults(path, time.Time{})
-	if !ok {
-		t.Fatal("readRunResults failed")
-	}
-	if got, want := rr.command(), "dbt build --select stg_orders+"; got != want {
-		t.Errorf("command = %q, want %q", got, want)
-	}
-	rows, counts := rr.retryRows()
+	rows, counts := retryRows(rr)
 	var got [][]string
 	for _, r := range rows {
 		got = append(got, []string{r[0].Text, r[1].Text, r[2].Text, r[3].Text})
@@ -46,8 +39,5 @@ func TestRunResultsRetryRows(t *testing.T) {
 	}
 	if counts["warn"] != 1 || counts["success"] != 1 {
 		t.Errorf("counts = %v", counts)
-	}
-	if _, ok := readRunResults(path, time.Now().Add(time.Minute)); ok {
-		t.Error("results older than since should be ignored")
 	}
 }

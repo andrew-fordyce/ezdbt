@@ -7,6 +7,7 @@
 //	ezdbt test orders               pick from models whose name or path contains "orders"
 //	ezdbt test stg_orders -d        test it and everything downstream of it (-d=2: two generations)
 //	ezdbt test --dir                pick directories and test every model in them
+//	ezdbt test --scope=layer        pick top-level model folders (m, d, l at the prompt switches)
 //	ezdbt test stg_orders -x        stop at the first failing test (--fail-fast)
 //	ezdbt test --state              pick from dbt's state: / result: selectors, e.g. state:modified (--state=DIR: compare with DIR)
 //
@@ -66,7 +67,7 @@ func (r testRequest) listArgs() []string {
 func RunTest(args []string) int {
 	fs, o := flagsFor("test", "[model | text-filter]")
 	var req testRequest
-	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
+	picker := addPickerFlags(fs)
 	var state dbt.StateFlag
 	fs.Var(&state, "state", "pick dbt's state: and result: selectors instead of models (--state=DIR to compare with DIR, not target/)")
 	fs.Var(&req.up, "u", "also test upstream parents (-u=N for N generations)")
@@ -78,6 +79,9 @@ func RunTest(args []string) int {
 	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
+		return code
+	}
+	if code, ok = picker.checkFlags(); !ok {
 		return code
 	}
 	if cliExclude != "" {
@@ -97,10 +101,9 @@ func RunTest(args []string) int {
 	cwd, _ := os.Getwd()
 	inProjectRoot := dbt.SamePath(cwd, projectDir)
 
-	var list modelList
 	if state.Enabled {
-		if *dirs {
-			ui.Fail("Error: --dir and --state can't be used together. Aborting.")
+		if picker.scoped() {
+			ui.Fail("Error: --dir and --scope can't be used with --state. Aborting.")
 		}
 		var results, ok bool
 		if req.state, results, ok = chooseState(projectDir, "test", state); !ok {
@@ -110,35 +113,16 @@ func RunTest(args []string) int {
 		if !results {
 			ui.Say("DarkGray", "No run_results.json there yet, so the result: selectors aren't listed.")
 		}
-		list = stateList(results)
-	} else {
-		files, err := dbt.FindFiles(projectDir)
-		if err != nil {
-			ui.Fail("Error: could not read dbt models. Aborting.", err.Error())
-		}
-		if len(files) == 0 {
-			ui.Fail("Error: no .sql or .py model files found in the project. Aborting.")
-		}
-		list = listModels(files, *dirs)
+		list := stateList(results)
+		picker.fixed = &list
 	}
 
 	// an exact name tests straight away; any other text narrows the list to pick from
-	if len(pos) == 1 {
-		if it, found := dbt.ExactItem(list.items, pos[0]); found {
-			req.selectors = []string{it.Selector}
-		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
-			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
-				"Check the spelling, or run without a filter to see everything.")
-		}
+	var excludes []string
+	if req.selectors, excludes, code, ok = picker.choose(projectDir, "test", pos); !ok {
+		return code
 	}
-
-	if req.selectors == nil {
-		var excludes []string
-		if req.selectors, excludes, code, ok = list.pick("test"); !ok {
-			return code
-		}
-		req.excludes = append(req.excludes, excludes...)
-	}
+	req.excludes = append(req.excludes, excludes...)
 
 	fmt.Println()
 	ui.Say("DarkGray", "Command to execute:")

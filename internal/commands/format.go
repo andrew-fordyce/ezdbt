@@ -186,9 +186,11 @@ func sqlPathList(projectDir string, dirs bool) modelList {
 	if len(files) == 0 {
 		ui.Fail("Error: no .sql model files found in the project. Aborting.")
 	}
-	list := listModels(files, dirs)
+	list := listModels(files, dirScope(dirs))
 	for i := range list.items {
 		if dirs {
+			// dbt format takes folders, not selectors, so a model path's row formats everything under it
+			list.items[i].Name = strings.TrimSuffix(list.items[i].Name, "/*")
 			list.items[i].Selector = strings.TrimPrefix(list.items[i].Selector, "path:")
 		} else {
 			list.items[i].Selector = files[i].Path

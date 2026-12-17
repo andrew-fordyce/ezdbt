@@ -135,13 +135,13 @@ func RunDocs(args []string) int {
 	if len(files) == 0 {
 		ui.Fail("Error: no .sql or .py model files found in the project. Aborting.")
 	}
-	list := listModels(files, *dirs)
+	list := listModels(files, dirScope(*dirs))
 
 	// an exact name documents straight away; any other text narrows the list to pick from
 	chosen := false
 	if len(pos) == 1 {
 		if it, found := dbt.ExactItem(list.items, pos[0]); found {
-			req.selectors, chosen = []string{it.Selector}, true
+			req.selectors, chosen = it.Selectors(), true
 		} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
 			ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
 				"Check the spelling, or run without a filter to see everything.")
@@ -177,7 +177,7 @@ func RunDocs(args []string) int {
 				return 0
 			}
 			for _, id := range ids {
-				req.selectors = append(req.selectors, list.items[id-1].Selector)
+				req.selectors = append(req.selectors, list.items[id-1].Selectors()...)
 			}
 		}
 	}

@@ -96,6 +96,7 @@ type File struct {
 	Directory string
 	Model     string
 	Modified  string
+	Root      string // the model path it was found under, e.g. "models" ("" when not from FindFiles)
 }
 
 // ModelPaths reads model-paths from dbt_project.yml content. Without the setting, dbt uses "models".
@@ -172,6 +173,7 @@ func FindFiles(projectDir string) ([]File, error) {
 
 	var files []File
 	for _, modelPath := range paths {
+		root := pathpkg.Clean(filepath.ToSlash(modelPath))
 		fullPath := filepath.Join(projectDir, modelPath)
 		if err := filepath.Walk(fullPath, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
@@ -198,6 +200,7 @@ func FindFiles(projectDir string) ([]File, error) {
 				Directory: pathpkg.Dir(relPath),
 				Model:     modelName,
 				Modified:  info.ModTime().Format("2006-01-02 15:04:05"),
+				Root:      root,
 			})
 			return nil
 		}); err != nil {

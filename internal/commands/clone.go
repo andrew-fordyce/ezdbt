@@ -6,6 +6,7 @@
 //	ezdbt clone                     pick from every model
 //	ezdbt clone stg_orders -d       clone that model and everything downstream of it
 //	ezdbt clone --dir               pick directories
+//	ezdbt clone --scope=layer       pick top-level model folders (m, d, l at the prompt switches)
 //	ezdbt clone --modified -d       clone state:modified (new or changed models) and their children
 //	ezdbt clone --state=prod-run    clone from the manifest.json in prod-run
 //
@@ -109,28 +110,27 @@ func stateCell(mats map[string]string, model string) ui.Cell {
 	return ui.Cell{Text: m, Color: "Cyan"}
 }
 
-// cloneList is the model picker with an "In state" column: each model's materialization in the
-// source manifest, or with dirs how many of each directory's models are in it.
-func cloneList(files []dbt.File, dirs bool, mats map[string]string) modelList {
-	list := listModels(files, dirs)
-	list.headers = append(list.headers, "In state")
-	list.extraCells = make([][]ui.Cell, len(list.items))
-	if dirs {
-		inState := map[string]int{}
-		for _, f := range files {
-			if _, found := mats[strings.ToLower(f.Model)]; found {
-				inState[f.Directory]++
+// inStateColumn adds an "In state" column to the clone picker: each model's materialization in the
+// source manifest, or for a directory or layer how many of its models are in it.
+func inStateColumn(mats map[string]string) func(modelList) modelList {
+	return func(list modelList) modelList {
+		list.headers = append(list.headers, "In state")
+		list.extraCells = make([][]ui.Cell, len(list.items))
+		for i, it := range list.items {
+			if it.Models == nil {
+				list.extraCells[i] = []ui.Cell{stateCell(mats, it.Name)}
+				continue
 			}
-		}
-		for i := range list.items {
-			list.extraCells[i] = []ui.Cell{{Text: strconv.Itoa(inState[list.items[i].Name]), Color: "DarkGray"}}
+			inState := 0
+			for _, m := range it.Models {
+				if _, found := mats[strings.ToLower(m)]; found {
+					inState++
+				}
+			}
+			list.extraCells[i] = []ui.Cell{{Text: strconv.Itoa(inState), Color: "DarkGray"}}
 		}
 		return list
 	}
-	for i, f := range files {
-		list.extraCells[i] = []ui.Cell{stateCell(mats, f.Model)}
-	}
-	return list
 }
 
 // ownArtifacts reports whether dir (absolute) is your own target folder or ezdbt's baseline in it:
@@ -244,7 +244,7 @@ func cloneState(projectDir, flagDir string) (dir string, ok bool) {
 func RunClone(args []string) int {
 	fs, o := flagsFor("clone", "[model | text-filter]")
 	var req cloneRequest
-	dirs := fs.Bool("dir", false, "pick directories of models instead of single models")
+	picker := addPickerFlags(fs)
 	modified := fs.Bool("modified", false, "clone state:modified (models new or changed since the state manifest) instead of picking")
 	stateDir := fs.String("state", "", "folder holding the source environment's manifest.json (default: DBT_STATE, else one found in the project)")
 	fs.Var(&req.up, "u", "also clone upstream parents (-u=N for N generations)")
@@ -258,11 +258,14 @@ func RunClone(args []string) int {
 	if !ok {
 		return code
 	}
+	if code, ok = picker.checkFlags(); !ok {
+		return code
+	}
 	if cliExclude != "" {
 		req.excludes = append(req.excludes, cliExclude)
 	}
-	if *modified && (len(pos) > 0 || *dirs) {
-		ui.Say("Red", "Error: --modified selects state:modified itself, so it doesn't take a model, filter or --dir.")
+	if *modified && (len(pos) > 0 || picker.scoped()) {
+		ui.Say("Red", "Error: --modified selects state:modified itself, so it doesn't take a model, filter, --dir or --scope.")
 		return 2
 	}
 	if req.threads < 0 {
@@ -304,34 +307,15 @@ func RunClone(args []string) int {
 	if *modified {
 		req.selectors = []string{"state:modified"}
 	} else {
-		files, err := dbt.FindFiles(projectDir)
-		if err != nil {
-			ui.Fail("Error: could not read dbt models. Aborting.", err.Error())
-		}
-		if len(files) == 0 {
-			ui.Fail("Error: no .sql or .py model files found in the project. Aborting.")
-		}
-		list := cloneList(files, *dirs, mats)
-
 		// an exact name is chosen straight away; any other text narrows the list to pick from
-		if len(pos) == 1 {
-			if it, found := dbt.ExactItem(list.items, pos[0]); found {
-				req.selectors = []string{it.Selector}
-			} else if list.items = dbt.FilterItems(list.items, pos[0]); len(list.items) == 0 {
-				ui.Fail(fmt.Sprintf("Error: no %s matches '%s'. Aborting.", list.singular, pos[0]),
-					"Check the spelling, or run without a filter to see everything.")
-			}
+		picker.columns = inStateColumn(mats)
+		var excludes []string
+		if req.selectors, excludes, code, ok = picker.choose(projectDir, "clone", pos); !ok {
+			return code
 		}
+		req.excludes = append(req.excludes, excludes...)
 
-		if req.selectors == nil {
-			var excludes []string
-			if req.selectors, excludes, code, ok = list.pick("clone"); !ok {
-				return code
-			}
-			req.excludes = append(req.excludes, excludes...)
-		}
-
-		if !*dirs {
+		if picker.scope == scopeModel {
 			var missing []string
 			for _, s := range req.selectors {
 				name := strings.Trim(strings.TrimPrefix(s, "@"), "+") // without any graph operators picked with it

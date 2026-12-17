@@ -42,15 +42,18 @@ func TestStateMaterializations(t *testing.T) {
 	}
 
 	files := []dbt.File{{Model: "stg_orders", Directory: "models/staging"}, {Model: "new_model", Directory: "models/staging"}}
-	list := cloneList(files, false, got)
+	list := inStateColumn(got)(listModels(files, scopeModel))
 	if c := list.rows()[0][2]; c.Text != "table" {
 		t.Errorf("stg_orders cell = %+v", c)
 	}
 	if c := list.rows()[1][2]; c.Text != "missing" || c.Color != "Yellow" {
 		t.Errorf("new_model cell = %+v", c)
 	}
-	if c := cloneList(files, true, got).rows()[0][2]; c.Text != "1" {
+	if c := inStateColumn(got)(listModels(files, scopeDirectory)).rows()[0][2]; c.Text != "1" {
 		t.Errorf("dir in-state count = %+v, want 1", c)
+	}
+	if c := list.filtered("new").rows()[0][2]; c.Text != "missing" {
+		t.Errorf("filtered list kept the wrong in-state cell: %+v", c)
 	}
 }
 

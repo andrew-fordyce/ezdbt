@@ -72,7 +72,8 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`,
 |-----------------|--------|
 | `stg_orders` | An exact name skips the picker and selects that model |
 | `orders` | Any other text filters the picker to models whose name or path contains it |
-| `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
+| `--scope=X` | Start the picker on `model`s, `directory`s (`path:models/staging`) or `layer`s, the top-level folders in a model path (`path:models/marts`). The first letter works too: `--scope=d` (`run`, `build`, `compile`, `test`, `clone`) |
+| `--dir` | Pick directories instead of single models: `--scope=directory` (`docs`, `format` and `lint` have only this one) |
 | `--state[=DIR]` | Pick dbt's `state:` and `result:` selectors instead of models, comparing with target, a saved baseline, or `DIR` (`run`, `build`, `compile`, `test`; see [state_pick.go](internal/commands/state_pick.go)) |
 | `-u` / `-u=N` | Also select upstream parents of everything picked: all generations (`+model`) or N (`N+model`) |
 | `-d` / `-d=N` | Also select downstream children of everything picked: all generations (`model+`) or N (`model+N`) |
@@ -87,7 +88,13 @@ At the picker prompt:
 - `1-5` (or `1..5`, `1.5`) - a range
 - `1-10 ^3 ^5` - a range minus some
 - `a` - everything listed
+- `m`, `d`, `l` (or `model`, `directory`, `layer`) - switch the list to models, directories or
+  layers, keeping any text filter (`run`, `build`, `compile`, `test`, `clone`)
 - `q` - quit
+
+Models that sit directly in a model path (e.g. `models/fct_orders.sql`) get one `models/*` row
+in the directory and layer lists. It selects them by name, since `path:models` would select the
+whole project.
 
 `run`, `build`, `compile`, `test` and `clone` also take dbt's
 [graph operators](https://docs.getdbt.com/reference/node-selection/graph-operators) on each ID or
@@ -211,7 +218,7 @@ prints top-level usage; everything else lives under `internal/`, split by respon
   that wires the other two together. Shared pieces:
   - `flags.go` - flag parsing (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
   - `preflight.go` - checking dbt is installed, and stopping v2-only commands on v1 (`requireDbtV2`)
-  - `model_list.go` - what the model commands share: the model / directory and state pick lists
+  - `model_list.go` - what the model commands share: the scoped model / directory / layer picker and the state pick list
     (`listModels`, `stateList`), the picker prompt with graph operators (`pick`), and turning the
     picks into `--select` / `--exclude` (`appendSelectionFlags`)
   - `state_pick.go` - `--state`'s folder prompt and baseline (`chooseState`)
@@ -302,8 +309,9 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
   rather than only subtracting those IDs from the selected rows.
 - [ ] Add one persistent interactive loop shared by run, build and compile. Let `r`, `b` and `c`
   switch the dbt command without restarting and retain the current filter, scope and selections.
-- [ ] Allow the picker to switch among individual model/file (`f`), directory (`d`) and top-level
-  model-folder (`m`) scopes. `--dir` currently provides only the second of those alternatives.
+- [x] Allow the picker to switch among model (`m`), directory (`d`) and layer (`l`, top-level
+  model folder) scopes, at the prompt or with `--scope=`. `--dir` remains as `--scope=directory`.
+  A text filter keyword (`filter <text>` / `f <text>`) is planned to go alongside these.
 - [ ] Let `s` switch from node selection to state selection and `n` switch back, retaining the
   command, filter and scope.
 - [ ] Let `t` replace or clear the text filter and redraw the table. Offer filter/scope/state

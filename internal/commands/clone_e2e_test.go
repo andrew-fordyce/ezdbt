@@ -37,3 +37,16 @@ func TestE2ECloneWarnsAboutModelsMissingFromState(t *testing.T) {
 	ezdbtCheck(t, out, code, 0, "Not in the state manifest, so there's nothing to clone them from: stg_orders")
 	project.WantDbtCalls(want)
 }
+
+func TestE2ECloneSwitchedScopeKeepsInStateColumn(t *testing.T) {
+	project := newE2EProject(t)
+	prodState(project)
+	want := []string{"ls", "--select", "fct_orders", "stg_orders", "--resource-type", "model", "--state", "prod_state"}
+	project.FakeDbt(dbttest.Respond(want...))
+	out, code := runEzdbt(t, project, "d\n1\nl\n", "clone", "--state=prod_state")
+	ezdbtCheck(t, out, code, 0, "Available directories", "In state")
+	if strings.Contains(out, "Not in the state manifest") {
+		t.Errorf("the missing-model check is for picked models, not directories, but ezdbt warned:\n%s", out)
+	}
+	project.WantDbtCalls(want)
+}

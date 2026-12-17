@@ -26,8 +26,8 @@ import (
 // buildRequest is one `dbt build`: what was chosen and the options that go with it.
 type buildRequest struct {
 	selectors   []string // model names, path:dir with --dir, or state: selectors with --state
+	excludes    []string // dbt selectors to exclude (from ^ID or --exclude)
 	up, down    dbt.Depth
-	exclude     string
 	target      string
 	state       string // the --state folder
 	fullRefresh bool
@@ -35,12 +35,9 @@ type buildRequest struct {
 
 // args is the dbt build command line.
 func (r buildRequest) args() []string {
-	args := []string{"build", "--select", dbt.WithLineage(r.selectors, r.up, r.down)}
+	args := appendSelectionFlags([]string{"build"}, r.selectors, r.excludes, r.up, r.down)
 	if r.state != "" {
 		args = append(args, "--state", r.state)
-	}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
 	}
 	if r.target != "" {
 		args = append(args, "--target", r.target)
@@ -54,12 +51,9 @@ func (r buildRequest) args() []string {
 // listArgs is the 'l' preview: dbt ls for the same selection, listing every model, test, seed and
 // snapshot the build would touch.
 func (r buildRequest) listArgs() []string {
-	args := []string{"ls", "--select", dbt.WithLineage(r.selectors, r.up, r.down)}
+	args := appendSelectionFlags([]string{"ls"}, r.selectors, r.excludes, r.up, r.down)
 	if r.state != "" {
 		args = append(args, "--state", r.state)
-	}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
 	}
 	if r.target != "" {
 		args = append(args, "--target", r.target)
@@ -78,10 +72,14 @@ func RunBuild(args []string) int {
 	fs.Var(&req.down, "d", "also build downstream children (-d=N for N generations)")
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "rebuild incremental models and seeds from scratch")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to use instead of the default")
-	fs.StringVar(&req.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
+	var cliExclude string
+	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
 		return code
+	}
+	if cliExclude != "" {
+		req.excludes = append(req.excludes, cliExclude)
 	}
 	preflight()
 	showTip(*o, "Building runs each model and then tests it, in dependency order, so a model whose tests fail\n"+
@@ -133,31 +131,11 @@ func RunBuild(args []string) int {
 	}
 
 	if req.selectors == nil {
-		if len(list.items) > 100 {
-			ui.Say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(list.items), list.plural))
+		var excludes []string
+		if req.selectors, excludes, code, ok = list.pick("build"); !ok {
+			return code
 		}
-		ui.Table("Available "+list.plural, list.headers, list.rows(), true)
-		fmt.Println()
-		ui.Say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, 'a' for all, or 'q' to quit.")
-		ui.Say("DarkGray", "Example: 1 3-5 ^4")
-		fmt.Println()
-		line, got := ui.Prompt("Select " + list.plural + " to build by ID")
-		if !got || strings.EqualFold(strings.TrimSpace(line), "q") {
-			ui.Say("DarkGray", "Quit.")
-			return 0
-		}
-		ids, reason := ui.ResolveSelection(ui.ExpandAllSelection(line, len(list.items)), len(list.items))
-		if reason != "" {
-			ui.Say("Red", "Error: "+reason)
-			return 1
-		}
-		if len(ids) == 0 {
-			ui.Say("DarkGray", "Nothing selected.")
-			return 0
-		}
-		for _, id := range ids {
-			req.selectors = append(req.selectors, list.items[id-1].Selector)
-		}
+		req.excludes = append(req.excludes, excludes...)
 	}
 
 	fmt.Println()

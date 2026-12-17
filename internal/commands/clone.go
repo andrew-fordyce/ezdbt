@@ -31,9 +31,9 @@ import (
 // cloneRequest is one `dbt clone`: what was chosen and where it's cloned from.
 type cloneRequest struct {
 	selectors   []string // model names, path:dir with --dir, or state:modified with --modified
+	excludes    []string // dbt selectors to exclude (from ^ID or --exclude)
 	up, down    dbt.Depth
 	state       string // the folder holding the source environment's manifest.json
-	exclude     string
 	target      string
 	threads     int
 	fullRefresh bool
@@ -41,10 +41,8 @@ type cloneRequest struct {
 
 // args is the dbt clone command line.
 func (r cloneRequest) args() []string {
-	args := []string{"clone", "--select", dbt.WithLineage(r.selectors, r.up, r.down), "--state", r.state}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
-	}
+	args := appendSelectionFlags([]string{"clone"}, r.selectors, r.excludes, r.up, r.down)
+	args = append(args, "--state", r.state)
 	if r.target != "" {
 		args = append(args, "--target", r.target)
 	}
@@ -59,10 +57,8 @@ func (r cloneRequest) args() []string {
 
 // listArgs is the 'l' preview: dbt ls for the same selection, listing the models that would be cloned.
 func (r cloneRequest) listArgs() []string {
-	args := []string{"ls", "--select", dbt.WithLineage(r.selectors, r.up, r.down), "--resource-type", "model", "--state", r.state}
-	if r.exclude != "" {
-		args = append(args, "--exclude", r.exclude)
-	}
+	args := appendSelectionFlags([]string{"ls"}, r.selectors, r.excludes, r.up, r.down)
+	args = append(args, "--resource-type", "model", "--state", r.state)
 	if r.target != "" {
 		args = append(args, "--target", r.target)
 	}
@@ -256,10 +252,14 @@ func RunClone(args []string) int {
 	fs.BoolVar(&req.fullRefresh, "full-refresh", false, "replace relations that already exist in your target (by default they're left alone)")
 	fs.IntVar(&req.threads, "threads", 0, "clone statements to run at once; they're independent, so more is faster")
 	fs.StringVar(&req.target, "target", "", "profiles.yml target to clone into instead of the default")
-	fs.StringVar(&req.exclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
+	var cliExclude string
+	fs.StringVar(&cliExclude, "exclude", "", "dbt selector to leave out, e.g. tag:slow")
 	pos, code, ok := parseFlagsInterspersed(fs, args, 1)
 	if !ok {
 		return code
+	}
+	if cliExclude != "" {
+		req.excludes = append(req.excludes, cliExclude)
 	}
 	if *modified && (len(pos) > 0 || *dirs) {
 		ui.Say("Red", "Error: --modified selects state:modified itself, so it doesn't take a model, filter or --dir.")
@@ -324,38 +324,19 @@ func RunClone(args []string) int {
 		}
 
 		if req.selectors == nil {
-			if len(list.items) > 100 {
-				ui.Say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(list.items), list.plural))
+			var excludes []string
+			if req.selectors, excludes, code, ok = list.pick("clone"); !ok {
+				return code
 			}
-			ui.Table("Available "+list.plural, list.headers, list.rows(), true)
-			fmt.Println()
-			ui.Say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, 'a' for all, or 'q' to quit.")
-			ui.Say("DarkGray", "Example: 1 3-5 ^4")
-			fmt.Println()
-			line, got := ui.Prompt("Select " + list.plural + " to clone by ID")
-			if !got || strings.EqualFold(strings.TrimSpace(line), "q") {
-				ui.Say("DarkGray", "Quit.")
-				return 0
-			}
-			ids, reason := ui.ResolveSelection(ui.ExpandAllSelection(line, len(list.items)), len(list.items))
-			if reason != "" {
-				ui.Say("Red", "Error: "+reason)
-				return 1
-			}
-			if len(ids) == 0 {
-				ui.Say("DarkGray", "Nothing selected.")
-				return 0
-			}
-			for _, id := range ids {
-				req.selectors = append(req.selectors, list.items[id-1].Selector)
-			}
+			req.excludes = append(req.excludes, excludes...)
 		}
 
 		if !*dirs {
 			var missing []string
 			for _, s := range req.selectors {
-				if _, found := mats[strings.ToLower(s)]; !found {
-					missing = append(missing, s)
+				name := strings.Trim(strings.TrimPrefix(s, "@"), "+") // without any graph operators picked with it
+				if _, found := mats[strings.ToLower(name)]; !found {
+					missing = append(missing, name)
 				}
 			}
 			if len(missing) > 0 {

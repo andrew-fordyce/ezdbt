@@ -1,6 +1,6 @@
 # ezdbt
 
-Friendly, interactive wrappers around dbt. A Go port of the dbt helpers in my NonsenseScripts
+Friendly, interactive wrappers around dbt. A Go port of the dbt helpers in my 
 PowerShell module, built the same way as ezgit: each command lets you pick what to act
 on from a table, shows the exact dbt command, and asks before running it.
 

@@ -71,7 +71,7 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`,
 | Argument / flag | Effect |
 |-----------------|--------|
 | `stg_orders` | An exact name skips the picker and selects that model |
-| `orders` | Any other text filters the picker to models whose name or path contains it |
+| `orders` | Any other text filters the picker to models whose name or path contains it. `*` matches any run of characters, so `3993*strang` finds `AR3993__int__srt_18_strangulation_claims` (quote it in bash/zsh, e.g. `'3993*strang'`, so the shell doesn't expand it) |
 | `--scope=X` | Start the picker on `model`s, `directory`s (`path:models/staging`) or `layer`s, the top-level folders in a model path (`path:models/marts`). The first letter works too: `--scope=d` (`run`, `build`, `compile`, `test`, `clone`) |
 | `--dir` | Pick directories instead of single models: `--scope=directory` (`docs`, `format` and `lint` have only this one) |
 | `--state[=DIR]` | Pick dbt's `state:` and `result:` selectors instead of models, comparing with target, a saved baseline, or `DIR` (`run`, `build`, `compile`, `test`; see [state_pick.go](internal/commands/state_pick.go)) |
@@ -218,13 +218,14 @@ prints top-level usage; everything else lives under `internal/`, split by respon
   that wires the other two together. Shared pieces:
   - `flags.go` - flag parsing (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
   - `preflight.go` - checking dbt is installed, and stopping v2-only commands on v1 (`requireDbtV2`)
-  - `model_list.go` - what the model commands share: the scoped model / directory / layer picker and the state pick list
-    (`listModels`, `stateList`), the picker prompt with graph operators (`pick`), and turning the
-    picks into `--select` / `--exclude` (`appendSelectionFlags`)
+  - `model_list.go` - what the model commands share: the scoped model / directory / layer picker
+    (`modelPicker`, `addPickerFlags`, `choose`), the model and state pick lists (`listModels`,
+    `stateList`), and turning the picks into `--select` / `--exclude` (`appendSelectionFlags`)
   - `state_pick.go` - `--state`'s folder prompt and baseline (`chooseState`)
 
   Exact-name and text-filter matching (`ExactItem`, `FilterItems`) live in `internal/dbt/models.go`,
   and the `-u` / `-d` lineage flag (`Depth`, `WithLineage`) in `internal/dbt/lineage.go`.
+- `internal/textmatch` - the text filter every picker shares: case-insensitive, with `*` wildcards.
 - `internal/dbttest` - test fixtures only: a throwaway dbt project and the fake `dbt` the
   end-to-end tests run against (like ezgit's `gittest`).
 

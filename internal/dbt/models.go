@@ -35,15 +35,26 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ezdbt/internal/textmatch"
 )
 
 type Item struct {
-	Name     string // what an exact positional argument is compared with
-	Selector string // what goes into --select
-	Search   string // what a text filter is matched against
-	Detail   string // second column: directory, model count, or description
+	Name     string   // what an exact positional argument is compared with
+	Selector string   // what goes into --select
+	Search   string   // what a text filter is matched against
+	Detail   string   // second column: directory, model count, or description
+	Models   []string // for a directory or layer, the models it covers
+	ByName   bool     // select Models by name rather than Selector (a model path's own files: path: on it would select everything under it)
 }
 
+// Selectors is what picking the item puts into --select.
+func (it Item) Selectors() []string {
+	if it.ByName {
+		return it.Models
+	}
+	return []string{it.Selector}
+}
 
 // Models returns one item per model.
 func Models(files []File) []Item {
@@ -62,22 +73,56 @@ func Models(files []File) []Item {
 // Dirs returns one item per directory, selected as path:dir, which dbt expands to
 // every model under it. Detail is the number of models in it.
 func Dirs(files []File) []Item {
-	counts := map[string]int{}
+	return groupItems(files, func(f File) string { return f.Directory })
+}
+
+// Layers returns one item per top-level folder in each model path (models/staging, models/marts),
+// selected as path:folder. dbt's project-structure guide calls these layers.
+func Layers(files []File) []Item {
+	return groupItems(files, func(f File) string {
+		root := f.Root
+		if root == "" { // not from FindFiles: take the first folder as the model path
+			root, _, _ = strings.Cut(f.Directory, "/")
+		}
+		rest, under := strings.CutPrefix(f.Directory, root+"/")
+		if !under {
+			return f.Directory
+		}
+		top, _, _ := strings.Cut(rest, "/")
+		return root + "/" + top
+	})
+}
+
+// groupItems makes one item per group of files, keyed by group(file) and sorted by it. A group
+// that is a model path itself (files directly in models/) is shown as models/* and selects its
+// models by name, since path:models would select every model in the project.
+func groupItems(files []File, group func(File) string) []Item {
+	models := map[string][]string{}
+	isRoot := map[string]bool{}
 	for _, f := range files {
-		counts[f.Directory]++
+		g := group(f)
+		models[g] = append(models[g], f.Model)
+		if f.Root != "" && f.Directory == f.Root {
+			isRoot[g] = true
+		}
 	}
-	dirs := make([]string, 0, len(counts))
-	for d := range counts {
-		dirs = append(dirs, d)
+	keys := make([]string, 0, len(models))
+	for g := range models {
+		keys = append(keys, g)
 	}
-	sort.Strings(dirs)
-	items := make([]Item, len(dirs))
-	for i, d := range dirs {
+	sort.Strings(keys)
+	items := make([]Item, len(keys))
+	for i, g := range keys {
 		items[i] = Item{
-			Name:     d,
-			Selector: "path:" + d,
-			Search:   d,
-			Detail:   strconv.Itoa(counts[d]),
+			Name:     g,
+			Selector: "path:" + g,
+			Search:   g,
+			Detail:   strconv.Itoa(len(models[g])),
+			Models:   models[g],
+		}
+		if isRoot[g] {
+			items[i].Name = g + "/*"
+			items[i].ByName = true
 		}
 	}
 	return items
@@ -94,12 +139,12 @@ func ExactItem(items []Item, arg string) (Item, bool) {
 	return Item{}, false
 }
 
-// FilterItems keeps the items whose search text contains filter (ignoring case).
+// FilterItems keeps the items whose search text contains filter (ignoring case, with * as a wildcard).
 func FilterItems(items []Item, filter string) []Item {
-	filter = strings.ToLower(strings.ReplaceAll(filepath.ToSlash(filter), `\`, "/"))
+	filter = strings.ReplaceAll(filepath.ToSlash(filter), `\`, "/")
 	var kept []Item
 	for _, it := range items {
-		if strings.Contains(strings.ToLower(it.Search), filter) {
+		if textmatch.Contains(it.Search, filter) {
 			kept = append(kept, it)
 		}
 	}

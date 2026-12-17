@@ -113,9 +113,9 @@ func TestFindFiles(t *testing.T) {
 		got = append(got, f)
 	}
 	want := []File{
-		{Path: "models/marts/fct_orders.py", Name: "fct_orders.py", Directory: "models/marts", Model: "fct_orders"},
-		{Path: "models/staging/stg_orders.sql", Name: "stg_orders.sql", Directory: "models/staging", Model: "stg_orders"},
-		{Path: "extra/int_orders.sql", Name: "int_orders.sql", Directory: "extra", Model: "int_orders"},
+		{Path: "models/marts/fct_orders.py", Name: "fct_orders.py", Directory: "models/marts", Model: "fct_orders", Root: "models"},
+		{Path: "models/staging/stg_orders.sql", Name: "stg_orders.sql", Directory: "models/staging", Model: "stg_orders", Root: "models"},
+		{Path: "extra/int_orders.sql", Name: "int_orders.sql", Directory: "extra", Model: "int_orders", Root: "extra"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FindFiles() = %+v, want %+v", got, want)

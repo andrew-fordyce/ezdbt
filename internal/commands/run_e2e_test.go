@@ -105,6 +105,75 @@ func TestE2ERunDirectories(t *testing.T) {
 	project.WantDbtCalls(want)
 }
 
+// newScopedProject adds a nested staging folder and a marts layer to the E2E project, whose two
+// models sit directly in models/.
+func newScopedProject(t *testing.T) *dbttest.Project {
+	project := newE2EProject(t)
+	project.WriteFile("models/staging/stg_customers.sql", "select 1\n")
+	project.WriteFile("models/staging/crm/stg_crm.sql", "select 1\n")
+	project.WriteFile("models/marts/dim_customers.sql", "select 1\n")
+	return project
+}
+
+func TestE2ERunScopes(t *testing.T) {
+	tests := []struct {
+		name  string
+		args  []string
+		input string
+		want  []string
+		shown []string
+	}{
+		{"layer flag", []string{"run", "--scope=layer"}, "3\ny\n",
+			[]string{"run", "--select", "path:models/staging"},
+			[]string{"Available layers", "models/marts", "Switch the list with 'm' for models or 'd' for directories."}},
+		{"layer letter", []string{"run", "--scope=L"}, "2+\ny\n",
+			[]string{"run", "--select", "path:models/marts+"}, []string{"Available layers"}},
+		{"root row selects by name", []string{"run", "--scope=d"}, "1+\ny\n",
+			[]string{"run", "--select", "fct_orders+", "stg_orders+"}, []string{"models/*"}},
+		{"switch keeps the filter", []string{"run", "staging"}, "d\n2\ny\n",
+			[]string{"run", "--select", "path:models/staging/crm"},
+			[]string{"Available models", "Available directories", "models/staging/crm"}},
+		{"switch back to models", []string{"run", "--dir"}, "m\n2\ny\n",
+			[]string{"run", "--select", "dim_customers"}, []string{"Available directories", "Available models"}},
+		{"switch with no matches stays", []string{"run", "orders"}, "l\n1\ny\n",
+			[]string{"run", "--select", "fct_orders"},
+			[]string{"No layer matches 'orders', so staying with models."}},
+		{"wildcard filter", []string{"run", "S*CRM"}, "a\ny\n",
+			[]string{"run", "--select", "stg_crm"}, []string{"1   stg_crm"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			project := newScopedProject(t)
+			project.FakeDbt(dbttest.Respond(tt.want...))
+			out, code := runEzdbt(t, project, tt.input, tt.args...)
+			ezdbtCheck(t, out, code, 0, append(tt.shown, "Run complete.")...)
+			project.WantDbtCalls(tt.want)
+		})
+	}
+}
+
+func TestE2ERunScopeFlagErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+		want     string
+	}{
+		{"unknown scope", []string{"run", "--scope=x"}, 2, `want model, directory or layer (or m, d, l), not "x"`},
+		{"dir with another scope", []string{"run", "--dir", "--scope=l"}, 2, "--dir is --scope=directory, so it can't be combined with --scope=layer."},
+		{"scope with state", []string{"run", "--scope=d", "--state"}, 1, "--dir and --scope can't be used with --state."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			project := newE2EProject(t)
+			project.FakeDbt()
+			out, code := runEzdbt(t, project, "", tt.args...)
+			ezdbtCheck(t, out, code, tt.wantCode, tt.want)
+			project.WantDbtCalls()
+		})
+	}
+}
+
 func TestE2ERunListPreview(t *testing.T) {
 	project := newE2EProject(t)
 	want := []string{"ls", "--select", "stg_orders", "--exclude", "tag:slow", "--resource-type", "model"}
@@ -130,7 +199,7 @@ func TestE2ERunRejectsBadInput(t *testing.T) {
 		{"input ends at confirmation", []string{"run", "stg_orders"}, "", 0, "Quit."},
 		{"zero generations", []string{"run", "stg_orders", "-d=0"}, "", 2, "expected a positive number of generations"},
 		{"two positionals", []string{"run", "stg_orders", "fct_orders"}, "", 2, `unexpected argument "fct_orders"`},
-		{"dir with state", []string{"run", "--dir", "--state=target"}, "", 1, "Error: --dir and --state can't be used together."},
+		{"dir with state", []string{"run", "--dir", "--state=target"}, "", 1, "Error: --dir and --scope can't be used with --state. Aborting."},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

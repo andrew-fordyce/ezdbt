@@ -1,6 +1,10 @@
 package ui
 
-import "strings"
+import (
+	"strings"
+
+	"ezdbt/internal/textmatch"
+)
 
 // PickItem is one selectable row in a command menu.
 type PickItem struct {
@@ -22,12 +26,11 @@ func ExactPickItem(items []PickItem, arg string) (PickItem, bool) {
 	return PickItem{}, false
 }
 
-// FilterPickItems keeps items whose search text contains filter, ignoring case.
+// FilterPickItems keeps items whose search text contains filter, ignoring case, with * as a wildcard.
 func FilterPickItems(items []PickItem, filter string) []PickItem {
-	filter = strings.ToLower(filter)
 	var kept []PickItem
 	for _, item := range items {
-		if strings.Contains(strings.ToLower(item.Search), filter) {
+		if textmatch.Contains(item.Search, filter) {
 			kept = append(kept, item)
 		}
 	}

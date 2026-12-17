@@ -73,9 +73,9 @@ The model commands (`run`, `build`, `compile`, `test`, `docs`, `format`, `lint`,
 | `stg_orders` | An exact name skips the picker and selects that model |
 | `orders` | Any other text filters the picker to models whose name or path contains it |
 | `--dir` | Pick directories instead of single models (selected as `path:models/staging`) |
-| `--state[=DIR]` | Pick dbt's `state:` and `result:` selectors instead of models, comparing with target, a saved baseline, or `DIR` (`run`, `build`, `compile`, `test`; see [models.go](internal/commands/models.go)) |
-| `-u` / `-u=N` | Also select upstream parents: all generations (`+model`) or N (`N+model`) |
-| `-d` / `-d=N` | Also select downstream children: all generations (`model+`) or N (`model+N`) |
+| `--state[=DIR]` | Pick dbt's `state:` and `result:` selectors instead of models, comparing with target, a saved baseline, or `DIR` (`run`, `build`, `compile`, `test`; see [state_pick.go](internal/commands/state_pick.go)) |
+| `-u` / `-u=N` | Also select upstream parents of everything picked: all generations (`+model`) or N (`N+model`) |
+| `-d` / `-d=N` | Also select downstream children of everything picked: all generations (`model+`) or N (`model+N`) |
 | `--exclude X` | Pass a dbt selector to `--exclude`, e.g. `tag:slow` |
 | `--target X` | Use a profiles.yml target other than the default |
 
@@ -88,6 +88,29 @@ At the picker prompt:
 - `1-10 ^3 ^5` - a range minus some
 - `a` - everything listed
 - `q` - quit
+
+`run`, `build`, `compile`, `test` and `clone` also take dbt's
+[graph operators](https://docs.getdbt.com/reference/node-selection/graph-operators) on each ID or
+range, so one pick can mix lineage:
+
+| Input | Selects |
+|-------|---------|
+| `+1` | model 1 and all its parents |
+| `1+` | model 1 and all its children |
+| `+1+` | both |
+| `@1` | model 1, its children, and all their parents |
+| `+1-3` | each of models 1 to 3 with their parents |
+| `^2+` | leaves out model 2 and its children |
+
+In those commands, a `^` pick is also passed to dbt as `--exclude`, so `+1 ^2+` becomes
+`--select +fct_orders --exclude stg_orders+`, and its operators exclude the lineage as well.
+That goes alongside any `--exclude` flag. The `-u` and `-d` flags still apply to every pick, but
+only add an operator on a side the pick doesn't already cover, so `+1` with `-u -d` is
+`+fct_orders+` rather than `++fct_orders+`. With `--state`, the operators work on the state
+selectors' IDs too, e.g. `1+` for `result:error+`.
+
+The other pickers (`docs`, `format`, `lint`, `seed`, `snapshot`, `freshness`, ...) choose things
+graph operators don't apply to, or pass names dbt doesn't select by graph, so they take plain IDs.
 
 Then the dbt command is shown and you confirm: `y` (or Enter) runs it, `l` previews the selection
 with `dbt ls` (`run`, `build`, `compile`, `test`, `seed`, `snapshot`), and `q` quits. dbt always runs from the project
@@ -140,12 +163,18 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-The continuous integration workflow (`.github/workflows/ci.yml`) runs the tests and builds Linux
-amd64, Windows amd64 and macOS arm64 binaries on every push to main and every pull request. Its
-test step ends in `|| true`, so failing tests don't fail the build.
+The continuous integration workflow (`.github/workflows/ci.yml`) runs `go vet` and the tests on
+Linux, Windows and macOS, then builds Linux amd64, Windows amd64 and macOS arm64 binaries, on every
+push to main and every pull request. A failing test fails the check.
 
-Unit tests cover command lines and parsing. To try a whole workflow without a warehouse, put a fake
-`dbt` first on your PATH that echoes its arguments, and pipe answers into the prompts:
+Unit tests cover command lines and parsing. End-to-end tests (`*_e2e_test.go`) run the real
+commands against a throwaway dbt project and a fake `dbt` built from the test binary, both from
+[internal/dbttest](internal/dbttest/dbttest.go): `newE2EProject` writes the project,
+`project.FakeDbt(dbttest.Respond(args...))` says which dbt calls to expect, and `runEzdbt` pipes
+answers into the prompts. `go test -short ./...` skips them.
+
+To try a whole workflow by hand without a warehouse, put a fake `dbt` first on your PATH that
+echoes its arguments, and pipe answers into the prompts:
 
 ```powershell
 mkdir $env:TEMP\fakedbt; '@echo FAKE-DBT args=%*' | Set-Content $env:TEMP\fakedbt\dbt.cmd
@@ -174,16 +203,23 @@ prints top-level usage; everything else lives under `internal/`, split by respon
   settings (`ProjectSetting`, `ProjectPaths`), model file discovery (`FindFiles`) and the target
   folder (`TargetDir`). Nothing here prints anything or knows about any particular ezdbt command.
 - `internal/ui` - how things are shown to and asked of the person: colours and `Say`, `Fail`, the
-  `Table` renderer, `Prompt`, the ID-selection grammar (`ResolveSelection`), `Truncate`, `Age`,
+  `Table` renderer, `Prompt`, the ID-selection grammar (`ResolveSelection` for plain IDs,
+  `ResolveSelectionNew` for IDs with graph operators and `^` excludes), `Truncate`, `Age`,
   rendering a dbt command for display (`DisplayCommand`), and turning on ANSI colour
   (`term_windows.go` / `term_notwindows.go`, chosen per OS at build time). Nothing here runs dbt.
 - `internal/commands` - one file per command, each exporting a `RunSomething(args []string) int`
   that wires the other two together. Shared pieces:
   - `flags.go` - flag parsing (`flagsFor`, `parseFlags`, `parseFlagsInterspersed`, `showTip`)
   - `preflight.go` - checking dbt is installed, and stopping v2-only commands on v1 (`requireDbtV2`)
-  - `models.go` - what the model commands share: the model / directory pick list (`listModels`),
-    exact-name and text-filter matching, the `-u` / `-d` lineage flag (`depth`, `withLineage`), and
-    `--state`'s pick list, folder prompt and baseline (`stateList`, `chooseState`, `saveBaseline`)
+  - `model_list.go` - what the model commands share: the model / directory and state pick lists
+    (`listModels`, `stateList`), the picker prompt with graph operators (`pick`), and turning the
+    picks into `--select` / `--exclude` (`appendSelectionFlags`)
+  - `state_pick.go` - `--state`'s folder prompt and baseline (`chooseState`)
+
+  Exact-name and text-filter matching (`ExactItem`, `FilterItems`) live in `internal/dbt/models.go`,
+  and the `-u` / `-d` lineage flag (`Depth`, `WithLineage`) in `internal/dbt/lineage.go`.
+- `internal/dbttest` - test fixtures only: a throwaway dbt project and the fake `dbt` the
+  end-to-end tests run against (like ezgit's `gittest`).
 
 Tests sit beside the code they cover, in the same package.
 
@@ -259,9 +295,10 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
 
 ##### Priority 0: picker and selector parity
 
-- [ ] Extend the ID-selection grammar with per-selection dbt graph operators: `+1`, `1+`, `1++`,
-  `+1-3`, `^1+` and `^+1`. Keep `-u` / `-d` as convenient global lineage flags.
-- [ ] Preserve `^` selections as dbt `--exclude` selectors (including their graph operators),
+- [x] Extend the ID-selection grammar with per-selection dbt graph operators: `+1`, `1+`, `@1`,
+  `+1-3`, `^1+` and `^+1` (run, build, compile, test, clone). `-u` / `-d` stay as global lineage
+  flags. Not done: dbt's depth forms on an ID (`2+1`, `1+3`); use `-u=N` / `-d=N` for those.
+- [x] Preserve `^` selections as dbt `--exclude` selectors (including their graph operators),
   rather than only subtracting those IDs from the selected rows.
 - [ ] Add one persistent interactive loop shared by run, build and compile. Let `r`, `b` and `c`
   switch the dbt command without restarting and retain the current filter, scope and selections.

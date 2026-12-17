@@ -56,12 +56,20 @@ func (d Depth) graphOperator(upstream bool) string {
 	return "+" + strconv.Itoa(d.n)
 }
 
-// withLineage applies -u / -d to each selector and joins them into one --select value,
-// e.g. ["a", "b"] with -d becomes "a+ b+".
+// WithLineage applies -u / -d to each selector and joins them into one --select value,
+// e.g. ["a", "b"] with -d becomes "a+ b+". A selector that already has a graph operator on a side
+// (picked as +1 or 1+) keeps it, and @ already covers both sides, so -u / -d never double up.
 func WithLineage(selectors []string, up, down Depth) string {
 	sel := make([]string, len(selectors))
 	for i, s := range selectors {
-		sel[i] = up.graphOperator(true) + s + down.graphOperator(false)
+		at := strings.HasPrefix(s, "@")
+		if !at && !strings.HasPrefix(s, "+") {
+			s = up.graphOperator(true) + s
+		}
+		if !at && !strings.HasSuffix(s, "+") {
+			s += down.graphOperator(false)
+		}
+		sel[i] = s
 	}
 	return strings.Join(sel, " ")
 }

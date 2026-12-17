@@ -34,3 +34,12 @@ func TestE2ETestFailure(t *testing.T) {
 	ezdbtCheck(t, out, code, 1, "Some tests failed or errored", "ezdbt retry")
 	project.WantDbtCalls(want)
 }
+
+func TestE2ETestPickerGraphOperators(t *testing.T) {
+	project := newE2EProject(t)
+	want := []string{"test", "--select", "fct_orders+", "--exclude", "stg_orders"}
+	project.FakeDbt(dbttest.Respond(want...))
+	out, code := runEzdbt(t, project, "1+ ^2\ny\n", "test")
+	ezdbtCheck(t, out, code, 0, "dbt test --select fct_orders+ --exclude stg_orders")
+	project.WantDbtCalls(want)
+}

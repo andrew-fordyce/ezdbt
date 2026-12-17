@@ -28,6 +28,11 @@ func TestWithLineage(t *testing.T) {
 		{"each selector gets both", []string{"a", "path:models/staging"}, "true", "2", "+a+2 +path:models/staging+2"},
 		{"false clears", []string{"a"}, "false", "false", "a"},
 		{"no selectors", nil, "true", "true", ""},
+		{"picked upstream keeps its own", []string{"+a"}, "2", "true", "+a+"},
+		{"picked downstream keeps its own", []string{"a+"}, "true", "3", "+a+"},
+		{"picked both keeps both", []string{"+a+"}, "true", "true", "+a+"},
+		{"at covers both sides", []string{"@a"}, "true", "true", "@a"},
+		{"applies per selector", []string{"+a", "b"}, "true", "", "+a +b"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

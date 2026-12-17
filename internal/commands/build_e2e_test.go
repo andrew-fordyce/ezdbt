@@ -18,21 +18,43 @@ func TestE2EBuildExactModelWithFlags(t *testing.T) {
 	project.WantDbtCalls(want)
 }
 
-func TestE2EBuildPickerJoinsSelectors(t *testing.T) {
+func TestE2EBuildPickerSelectsEach(t *testing.T) {
 	project := newE2EProject(t)
-	want := []string{"build", "--select", "fct_orders stg_orders"}
+	want := []string{"build", "--select", "fct_orders", "stg_orders"}
 	project.FakeDbt(dbttest.Respond(want...))
 	out, code := runEzdbt(t, project, "a\ny\n", "build")
-	ezdbtCheck(t, out, code, 0, "Select models to build by ID", "dbt build --select 'fct_orders stg_orders'")
+	ezdbtCheck(t, out, code, 0, "Select models to build by ID", "dbt build --select fct_orders stg_orders")
 	project.WantDbtCalls(want)
 }
 
 func TestE2EBuildPickerExclusion(t *testing.T) {
 	project := newE2EProject(t)
-	want := []string{"build", "--select", "stg_orders"}
+	want := []string{"build", "--select", "stg_orders", "--exclude", "fct_orders"}
 	project.FakeDbt(dbttest.Respond(want...))
 	out, code := runEzdbt(t, project, "1-2 ^1\ny\n", "build")
 	ezdbtCheck(t, out, code, 0, "Build complete")
+	project.WantDbtCalls(want)
+}
+
+func TestE2EBuildPickerGraphOperators(t *testing.T) {
+	project := newE2EProject(t)
+	want := []string{"build", "--select", "+fct_orders", "--exclude", "tag:slow", "stg_orders+"}
+	project.FakeDbt(dbttest.Respond(want...))
+	out, code := runEzdbt(t, project, "+1 ^2+\ny\n", "build", "--exclude", "tag:slow")
+	ezdbtCheck(t, out, code, 0,
+		"Add dbt's graph operators to an ID",
+		"dbt build --select +fct_orders --exclude tag:slow stg_orders+",
+		"Build complete")
+	project.WantDbtCalls(want)
+}
+
+// -u / -d only add an operator where the picked ID doesn't already have one on that side
+func TestE2EBuildPickerOperatorsWithLineageFlags(t *testing.T) {
+	project := newE2EProject(t)
+	want := []string{"build", "--select", "+fct_orders+", "@stg_orders"}
+	project.FakeDbt(dbttest.Respond(want...))
+	out, code := runEzdbt(t, project, "+1 @2\ny\n", "build", "-u", "-d")
+	ezdbtCheck(t, out, code, 0, "dbt build --select +fct_orders+ @stg_orders")
 	project.WantDbtCalls(want)
 }
 

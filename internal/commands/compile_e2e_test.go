@@ -36,3 +36,12 @@ func TestE2ECompileFailure(t *testing.T) {
 	ezdbtCheck(t, out, code, 1, "ref 'missing' not found", "dbt compile reported errors")
 	project.WantDbtCalls(want)
 }
+
+func TestE2ECompilePickerGraphOperatorsListPreview(t *testing.T) {
+	project := newE2EProject(t)
+	want := []string{"ls", "--select", "+fct_orders", "--exclude", "stg_orders", "--resource-type", "model"}
+	project.FakeDbt(dbttest.Respond(want...))
+	out, code := runEzdbt(t, project, "+1 ^2\nl\n", "compile")
+	ezdbtCheck(t, out, code, 0, "Select models to compile by ID", "dbt compile --select +fct_orders --exclude stg_orders")
+	project.WantDbtCalls(want)
+}

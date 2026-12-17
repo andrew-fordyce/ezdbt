@@ -32,20 +32,6 @@ type runRequest struct {
 	fullRefresh bool
 }
 
-func appendSelectionFlags(args, selectors, excludes []string, up, down dbt.Depth) []string {
-	if len(selectors) > 0 {
-		args = append(args, "--select")
-		for _, sel := range selectors {
-			args = append(args, dbt.WithLineage([]string{sel}, up, down))
-		}
-	}
-	if len(excludes) > 0 {
-		args = append(args, "--exclude")
-		args = append(args, excludes...)
-	}
-	return args
-}
-
 // args is the dbt run command line.
 func (r runRequest) args() []string {
 	args := appendSelectionFlags([]string{"run"}, r.selectors, r.excludes, r.up, r.down)
@@ -144,36 +130,11 @@ func RunRun(args []string) int {
 	}
 
 	if req.selectors == nil {
-		if len(list.items) > 100 {
-			ui.Say("Yellow", fmt.Sprintf("Warning: %d %s listed. Pass text to filter the list.", len(list.items), list.plural))
+		var excludes []string
+		if req.selectors, excludes, code, ok = list.pick("run"); !ok {
+			return code
 		}
-		ui.Table("Available "+list.plural, list.headers, list.rows(), true)
-		fmt.Println()
-		ui.Say("DarkGray", "Separate IDs with spaces, hyphenate for ranges, prefix ^ to exclude, 'a' for all, or 'q' to quit.")
-		ui.Say("DarkGray", "Example: 1 3-5 ^4")
-		fmt.Println()
-		line, got := ui.Prompt("Select " + list.plural + " to run by ID")
-		if !got || strings.EqualFold(strings.TrimSpace(line), "q") {
-			ui.Say("DarkGray", "Quit.")
-			return 0
-		}
-		selected, excluded, reason := ui.ResolveSelectionNew(ui.ExpandAllSelection(line, len(list.items)), len(list.items))
-		if reason != "" {
-			ui.Say("Red", "Error: "+reason)
-			return 1
-		}
-		if len(selected) == 0 {
-			ui.Say("DarkGray", "Nothing selected.")
-			return 0
-		}
-		for _, sel := range selected {
-			model := list.items[sel.Id-1].Selector
-			req.selectors = append(req.selectors, sel.Prefix+model+sel.Suffix)
-		}
-		for _, exc := range excluded {
-			model := list.items[exc.Id-1].Selector
-			req.excludes = append(req.excludes, exc.Prefix+model+exc.Suffix)
-		}
+		req.excludes = append(req.excludes, excludes...)
 	}
 
 	fmt.Println()

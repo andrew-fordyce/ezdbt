@@ -138,6 +138,8 @@ func TestE2ERunScopes(t *testing.T) {
 		{"switch with no matches stays", []string{"run", "orders"}, "l\n1\ny\n",
 			[]string{"run", "--select", "fct_orders"},
 			[]string{"No layer matches 'orders', so staying with models."}},
+		{"wildcard filter", []string{"run", "S*CRM"}, "a\ny\n",
+			[]string{"run", "--select", "stg_crm"}, []string{"1   stg_crm"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

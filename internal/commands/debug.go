@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"ezdbt/internal/dbt"
+	"ezdbt/internal/textmatch"
 	"ezdbt/internal/ui"
 )
 
@@ -264,7 +265,7 @@ func RunDebug(args []string) int {
 		if chosen == nil {
 			var kept []dbtTarget
 			for _, t := range targets {
-				if strings.Contains(strings.ToLower(t.name+" "+t.field("type")), strings.ToLower(pos[0])) {
+				if textmatch.Contains(t.name+" "+t.field("type"), pos[0]) {
 					kept = append(kept, t)
 				}
 			}

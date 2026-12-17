@@ -35,6 +35,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"ezdbt/internal/textmatch"
 )
 
 type Item struct {
@@ -137,12 +139,12 @@ func ExactItem(items []Item, arg string) (Item, bool) {
 	return Item{}, false
 }
 
-// FilterItems keeps the items whose search text contains filter (ignoring case).
+// FilterItems keeps the items whose search text contains filter (ignoring case, with * as a wildcard).
 func FilterItems(items []Item, filter string) []Item {
-	filter = strings.ToLower(strings.ReplaceAll(filepath.ToSlash(filter), `\`, "/"))
+	filter = strings.ReplaceAll(filepath.ToSlash(filter), `\`, "/")
 	var kept []Item
 	for _, it := range items {
-		if strings.Contains(strings.ToLower(it.Search), filter) {
+		if textmatch.Contains(it.Search, filter) {
 			kept = append(kept, it)
 		}
 	}

@@ -305,53 +305,48 @@ State mode next steps:
 - --defer / --favor-state: only useful once --state=DIR points at a prod manifest. clone now finds
   prod manifests in the project (`findStateFolders`), which run / build could reuse for --defer.
 
-#### Start-Dbt parity
+#### Picker improvements
 
-Compared with NonsenseScripts' current `Start-Dbt.ps1` (`dbtrun`) and its former standalone
-`Start-DbtState.ps1` (`dbtrunstate`, since merged into `dbtrun -State`). ezdbt already has the
-safer state implementation: a saved baseline, `--state=DIR`, an optional `run_results.json`, and
-the additional `result:pass` selector. The remaining useful picker behaviour is:
+Each command is one pass: flags, pick, confirm, run. Unlike NonsenseScripts' `Start-Dbt.ps1`
+(`dbtrun`), there's no persistent loop switching between run / build / compile or between model
+and state selection: the command you type is the command, and `--state` chooses state selectors.
+ezdbt already has the safer state implementation: a saved baseline, `--state=DIR`, an optional
+`run_results.json`, and the additional `result:pass` selector.
 
-##### Priority 0: picker and selector parity
+##### Priority 0: picking
 
 - [x] Extend the ID-selection grammar with per-selection dbt graph operators: `+1`, `1+`, `@1`,
   `+1-3`, `^1+` and `^+1` (run, build, compile, test, clone). `-u` / `-d` stay as global lineage
   flags. Not done: dbt's depth forms on an ID (`2+1`, `1+3`); use `-u=N` / `-d=N` for those.
 - [x] Preserve `^` selections as dbt `--exclude` selectors (including their graph operators),
   rather than only subtracting those IDs from the selected rows.
-- [ ] Add one persistent interactive loop shared by run, build and compile. Let `r`, `b` and `c`
-  switch the dbt command without restarting and retain the current filter, scope and selections.
 - [x] Allow the picker to switch among model (`m`), directory (`d`) and layer (`l`, top-level
   model folder) scopes, at the prompt or with `--scope=`. `--dir` remains as `--scope=directory`.
-  A text filter keyword (`filter <text>` / `f <text>`) is planned to go alongside these.
-- [ ] Let `s` switch from node selection to state selection and `n` switch back, retaining the
-  command, filter and scope.
-- [ ] Let `t` replace or clear the text filter and redraw the table. Offer filter/scope/state
-  switches when a filter has no matches or produces more than 100 rows.
-- [ ] Add a confirmation option to return to the picker with its context intact. Continue allowing
-  repeated `dbt ls` previews before execution.
+- [x] Support `*` wildcards in text filters (`3993*strang`), alongside substring matching.
+- [ ] Add a `filter <text>` / `f <text>` keyword at the prompt that replaces the text filter and
+  redraws the table (`f` alone clears it), keeping the scope. When a filter matches nothing,
+  say so and stay on the current list, as scope switching does, rather than failing.
 
 ##### Priority 1: useful interactive defaults
 
+- [ ] Highlight the most recently changed models and make them the Enter default. Prefer the
+  latest Git commit time and fall back to the file modification time when Git history is unavailable.
 - [ ] In state mode, make Enter use command-aware defaults: run selects errors, skipped, modified
   and new; build also selects failed tests; compile selects modified and new.
+- [ ] Show the age of target's `manifest.json` and `run_results.json` in the `--state` prompt
+  (the baseline already shows when it was saved), warning when they may be stale.
 - [ ] Accept raw state selectors alongside table IDs, including graph operators and exclusions,
-  e.g. `result:error+ ^state:unmodified`.
-- [ ] Highlight the most recently changed rows and make them the Enter default. Prefer the latest
-  Git commit time and fall back to the file modification time when Git history is unavailable.
-- [ ] Support `*` and `?` wildcards in text filters as well as the current substring matching.
-- [ ] Show the ages of state `manifest.json` and `run_results.json`, warning when they may be stale.
-- [ ] Revisit the exact-model fast path: an exact positional name currently skips the table, so
-  decide how it should expose command, scope and state switches without losing the quick path.
+  e.g. `result:error+ ^state:unmodified`. Low priority: dbt itself covers this.
 
-##### Priority 2: lower-priority parity
+##### Priority 2: lower priority
 
-- [ ] Offer dbt Fusion execution and listing when available (`dbtf` in NonsenseScripts).
-- [ ] Split very large selector sets before they exceed Windows' command-line limit.
 - [x] Downward project discovery, and a picker when several projects are found at the same depth.
 - [ ] Add explicit project/profile directory flags (`--project-dir`, `--profiles-dir`).
-- [ ] Add shell completion that understands the selected file/directory/model scope.
-- [ ] Port `Sync-DbtVersion.ps1` behaviour if it still provides value beyond `ezdbt version`.
+- [ ] Warn when the dbt command line nears Windows' 32,767-character limit, suggesting a directory
+  or layer scope instead. Splitting it into several dbt runs would lose dependency order across them.
+- [ ] Add shell completion for model names, `--scope=` values and `--state` folders.
+- [ ] Only if Fusion is installed as `dbtf` alongside a v1 `dbt`: offer to use it (`dbtf` in
+  NonsenseScripts). v2 installed as `dbt` is already handled via `dbt.MajorVersion`.
 
 #### v2 gaps found against docs.getdbt.com
 
@@ -373,5 +368,5 @@ Everything else there is already Done or in the lists above; these are the ones 
 - **deps, parse, check, init, system, environment, invocation, login, source** - done: passed through with
   a one-line tip and project detection (or none, for the ones that aren't project-specific); see
   `internal/commands/passthrough.go`.
-- `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're out of the skip
-  list above.
+- `cancel`, `reattach` and `wizard` have dropped off the v2 docs page, so they're not wrapped or
+  listed above.

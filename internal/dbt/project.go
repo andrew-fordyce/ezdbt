@@ -6,51 +6,125 @@ import (
 	"os/exec"
 	pathpkg "path"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
-// ProjectDir attempts to find the dbt project root by searching for dbt_project.yml.
-// It searches from the current working directory upward, and also checks the root of the git repo
-// if one exists.
-func ProjectDir() (string, string, error) {
-	// Try current directory and parents
-	current, err := os.Getwd()
-	if err != nil {
-		return "", "", err
-	}
+// ProjectSearchDepth is how many folder levels below the current directory (and the Git repo root)
+// ProjectDir looks for a dbt project.
+const ProjectSearchDepth = 5
 
-	// Check explicit DBT_PROJECT_DIR env var
+// skipProjectSearch are folders that never hold your dbt project, so the downward search doesn't
+// enter them. Hidden folders (.git, .venv, ...) are skipped too.
+var skipProjectSearch = map[string]bool{"dbt_packages": true, "dbt_modules": true, "target": true, "logs": true, "node_modules": true}
+
+// ProjectSearch is what ProjectDir found: one project in Dir, or several at the same depth in
+// Candidates for the person to choose from. Both are empty when there's no project to be found.
+type ProjectSearch struct {
+	Dir           string
+	Source        string   // how it was found, e.g. "current directory or parent"
+	Candidates    []string // sorted
+	Base          string   // the folder Candidates were found below
+	Roots         []string // the folders searched below
+	Searched      int      // folders checked by the downward search
+	HitDepthLimit bool     // folders deeper than ProjectSearchDepth went unsearched
+}
+
+// ProjectDir finds the dbt project (the folder holding dbt_project.yml), in this order:
+//  1. DBT_PROJECT_DIR, which must hold one
+//  2. the current directory, then each parent folder (dbt's own default), passing over the
+//     projects of installed packages (dbt_packages, dbt_modules)
+//  3. up to ProjectSearchDepth folder levels below the current directory, stopping at the
+//     shallowest level with a project
+//  4. the same search below the Git repo root, if this is in one (git is optional)
+func ProjectDir() (ProjectSearch, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ProjectSearch{}, err
+	}
 	if explicit := os.Getenv("DBT_PROJECT_DIR"); explicit != "" {
 		if IsValidProjectDir(explicit) {
-			return explicit, "DBT_PROJECT_DIR environment variable", nil
+			return ProjectSearch{Dir: explicit, Source: "DBT_PROJECT_DIR environment variable"}, nil
 		}
-		return "", "", fmt.Errorf("DBT_PROJECT_DIR points to %q but it doesn't contain dbt_project.yml", explicit)
+		return ProjectSearch{}, fmt.Errorf("DBT_PROJECT_DIR points to %q but it doesn't contain dbt_project.yml", explicit)
 	}
 
-	// Search from current directory upward
-	for {
-		candidate := filepath.Join(current, "dbt_project.yml")
-		if _, err := os.Stat(candidate); err == nil {
-			return current, "current directory or parent", nil
+	for dir := cwd; ; {
+		if IsValidProjectDir(dir) && !inPackages(dir) {
+			return ProjectSearch{Dir: dir, Source: "current directory or parent"}, nil
 		}
-
-		parent := filepath.Dir(current)
-		if parent == current {
+		parent := filepath.Dir(dir)
+		if parent == dir {
 			break
 		}
-		current = parent
+		dir = parent
 	}
 
-	// Try git repo root if inside one
-	gitRoot, _ := gitRepoRoot()
-	if gitRoot != "" && gitRoot != current {
-		candidate := filepath.Join(gitRoot, "dbt_project.yml")
-		if _, err := os.Stat(candidate); err == nil {
-			return gitRoot, "git repository root", nil
+	var s ProjectSearch
+	searches := []struct{ root, label, skip string }{{cwd, "the current directory", ""}}
+	if root, err := gitRepoRoot(); err == nil && root != "" && !SamePath(root, cwd) {
+		// cwd's own folders were just searched, so don't go through them again
+		searches = append(searches, struct{ root, label, skip string }{filepath.FromSlash(root), "the Git repo root", cwd})
+	}
+	for _, search := range searches {
+		found, searched, deeper := projectsBelow(search.root, ProjectSearchDepth, search.skip)
+		s.Roots = append(s.Roots, search.root)
+		s.Searched += searched
+		s.HitDepthLimit = s.HitDepthLimit || deeper
+		if len(found) == 1 {
+			s.Dir, s.Source = found[0], "found below "+search.label
+			return s, nil
+		}
+		if len(found) > 1 {
+			s.Candidates, s.Base, s.Source = found, search.root, "picked from those below "+search.label
+			return s, nil
 		}
 	}
+	return s, nil
+}
 
-	return "", "", fmt.Errorf("could not find dbt_project.yml")
+// projectsBelow searches breadth first below root, up to maxDepth folder levels, for folders
+// holding dbt_project.yml. The first level with a match is the shallowest, so nothing deeper is
+// searched. Symlinks and junctions are never entered (they can loop back), nor is skip. deeper
+// reports that nothing was found but there were folders past maxDepth.
+func projectsBelow(root string, maxDepth int, skip string) (found []string, searched int, deeper bool) {
+	level := []string{root}
+	for depth := 0; depth <= maxDepth && len(level) > 0 && len(found) == 0; depth++ {
+		var next []string
+		for _, dir := range level {
+			searched++
+			if IsValidProjectDir(dir) {
+				found = append(found, dir)
+				continue
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue // unreadable folders are passed over rather than ending the search
+			}
+			for _, e := range entries {
+				name, child := e.Name(), filepath.Join(dir, e.Name())
+				if !e.IsDir() || strings.HasPrefix(name, ".") || skipProjectSearch[strings.ToLower(name)] ||
+					(skip != "" && SamePath(child, skip)) {
+					continue
+				}
+				next = append(next, child)
+			}
+		}
+		level = next
+	}
+	sort.Strings(found)
+	return found, searched, len(found) == 0 && len(level) > 0
+}
+
+// inPackages reports whether dir is inside an installed package's folder, whose dbt_project.yml
+// is the package's, not yours.
+func inPackages(dir string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
+		if p := strings.ToLower(part); p == "dbt_packages" || p == "dbt_modules" {
+			return true
+		}
+	}
+	return false
 }
 
 // IsValidProjectDir checks if a directory contains dbt_project.yml

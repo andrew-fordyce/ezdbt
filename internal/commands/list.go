@@ -86,13 +86,7 @@ func RunList(args []string) int {
 		"matches names and paths of every kind of resource, so 'ezdbt list orders' also shows the tests and\n"+
 		"sources for orders. With -u / -d the filter picks models and the list follows their lineage instead.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
+	projectDir, _ := openProject()
 
 	// with lineage, the filter chooses the models to start from (an exact name wins over partial matches)
 	if lineage {

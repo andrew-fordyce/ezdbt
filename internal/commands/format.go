@@ -19,7 +19,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"ezdbt/internal/dbt"
@@ -82,15 +81,7 @@ func RunFormat(args []string) int {
 		"(indentation, commas, line length). It needs dbt v2. Choose 'c' to check first and see which\n"+
 		"files would change.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	requireDbtV2("format")
 

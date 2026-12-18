@@ -107,15 +107,7 @@ func RunDocs(args []string) int {
 		"table (the catalog), which is the slow part; picking models limits that to just them. The site\n"+
 		"still lists every model, but only the ones you picked get column types and stats.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	if *serveOnly {
 		index := filepath.Join(dbt.TargetDir(projectDir), "index.html")

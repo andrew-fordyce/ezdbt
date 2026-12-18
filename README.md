@@ -125,9 +125,20 @@ root, so ezdbt works from any subfolder.
 
 ## Project detection
 
-ezdbt uses, in order: the `DBT_PROJECT_DIR` environment variable, the nearest `dbt_project.yml`
-in the current folder or above, then the git repository root. Models are found under the
-project's `model-paths` (default `models`).
+ezdbt looks for the dbt project (the folder holding `dbt_project.yml`) in this order, as
+`Start-Dbt` does:
+
+1. the `DBT_PROJECT_DIR` environment variable, which must point at one
+2. the current folder, then each parent folder (dbt's own default), passing over installed
+   packages' projects in `dbt_packages` / `dbt_modules`
+3. up to 5 folder levels below the current folder, so a repo with its project in `dbt/` works
+   from the repo root
+4. the same search below the git repository root, if you're in one (git is optional)
+
+The downward searches stop at the shallowest level with a project, and don't enter hidden folders
+(`.git`, `.venv`, ...), `dbt_packages`, `dbt_modules`, `target`, `logs`, `node_modules`, symlinks
+or junctions. If several projects turn up at the same level, ezdbt lists them and asks which to
+use. Models are found under the project's `model-paths` (default `models`).
 
 ## Configuration
 
@@ -337,8 +348,8 @@ the additional `result:pass` selector. The remaining useful picker behaviour is:
 
 - [ ] Offer dbt Fusion execution and listing when available (`dbtf` in NonsenseScripts).
 - [ ] Split very large selector sets before they exceed Windows' command-line limit.
-- [ ] Add explicit project/profile directory flags, downward project discovery, and a picker when
-  several projects are found at the same depth.
+- [x] Downward project discovery, and a picker when several projects are found at the same depth.
+- [ ] Add explicit project/profile directory flags (`--project-dir`, `--profiles-dir`).
 - [ ] Add shell completion that understands the selected file/directory/model scope.
 - [ ] Port `Sync-DbtVersion.ps1` behaviour if it still provides value beyond `ezdbt version`.
 

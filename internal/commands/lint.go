@@ -21,7 +21,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"ezdbt/internal/dbt"
@@ -98,15 +97,7 @@ func RunLint(args []string) int {
 		"capitalisation). It needs dbt v2 and never connects to the warehouse. Linting changes nothing;\n"+
 		"if it finds problems you can choose 'f' to apply the fixes it knows how to make.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 	requireDbtV2("lint")
 
 	if !req.changed {

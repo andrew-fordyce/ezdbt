@@ -278,15 +278,7 @@ func RunClone(args []string) int {
 		"It needs that environment's manifest.json (--state). Relations already in your target are left\n"+
 		"alone unless you add --full-refresh. Unlike --defer, it creates real objects, e.g. for BI tools.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	if req.state, ok = cloneState(projectDir, *stateDir); !ok {
 		return 0

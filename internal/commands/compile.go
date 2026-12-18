@@ -15,7 +15,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -83,15 +82,7 @@ func RunCompile(args []string) int {
 	showTip(*o, "Compiling turns each model's Jinja into the plain SQL dbt would run, without running it. It's a\n"+
 		"quick check that refs and macros resolve, and the SQL lands in target/compiled to copy and inspect.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	if state.Enabled {
 		if picker.scoped() {

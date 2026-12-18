@@ -277,12 +277,19 @@ func (p *Project) DbtCalls() []Call {
 // from the project folder. With no arguments it checks dbt wasn't called at all.
 func (p *Project) WantDbtCalls(want ...[]string) {
 	p.t.Helper()
+	p.WantDbtCallsIn(p.Root, want...)
+}
+
+// WantDbtCallsIn is WantDbtCalls for a project in dir rather than the project folder, e.g. one
+// ezdbt found below it.
+func (p *Project) WantDbtCallsIn(dir string, want ...[]string) {
+	p.t.Helper()
 	calls := p.DbtCalls()
 	got := make([][]string, len(calls))
 	for i, call := range calls {
 		got[i] = call.Args
-		if call.Dir != p.Root {
-			p.t.Errorf("dbt %q ran from %q, want %q", call.Args, call.Dir, p.Root)
+		if call.Dir != dir {
+			p.t.Errorf("dbt %q ran from %q, want %q", call.Args, call.Dir, dir)
 		}
 	}
 	if want == nil {

@@ -9,6 +9,44 @@ import (
 	"ezdbt/internal/dbttest"
 )
 
+func TestProjectsBelow(t *testing.T) {
+	root := t.TempDir()
+	mk := func(dirs ...string) {
+		for _, d := range dirs {
+			full := filepath.Join(root, filepath.FromSlash(d))
+			if err := os.MkdirAll(full, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(full, "dbt_project.yml"), []byte("name: x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// skipped folders and anything deeper than the shallowest match are passed over
+	mk("a/b", "c/d", "a/b/nested", "x/y/z", ".hidden/p", "dbt_packages/p", "target/p", "skip/p")
+	found, _, deeper := projectsBelow(root, 3, filepath.Join(root, "skip"))
+	want := []string{filepath.Join(root, "a", "b"), filepath.Join(root, "c", "d")}
+	if !reflect.DeepEqual(found, want) || deeper {
+		t.Errorf("projectsBelow = %v (deeper %v), want %v", found, deeper, want)
+	}
+
+	if found, _, deeper := projectsBelow(root, 1, ""); found != nil || !deeper {
+		t.Errorf("depth 1: projectsBelow = %v (deeper %v), want nothing with folders left unsearched", found, deeper)
+	}
+}
+
+func TestInPackages(t *testing.T) {
+	for dir, want := range map[string]bool{
+		filepath.Join("repo", "dbt"):                        false,
+		filepath.Join("repo", "dbt", "dbt_packages", "pkg"): true,
+		filepath.Join("repo", "DBT_MODULES", "pkg"):         true,
+	} {
+		if got := inPackages(dir); got != want {
+			t.Errorf("inPackages(%q) = %v, want %v", dir, got, want)
+		}
+	}
+}
+
 func TestModelPaths(t *testing.T) {
 	tests := []struct {
 		yml  string

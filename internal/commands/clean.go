@@ -227,15 +227,7 @@ func RunClean(args []string) int {
 		"the --state baseline, generated docs and, if listed, installed packages. Nothing in the warehouse\n"+
 		"changes. This shows what's in each folder first, and 'k' keeps the --state baseline.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	data, err := os.ReadFile(filepath.Join(projectDir, "dbt_project.yml"))
 	if err != nil {

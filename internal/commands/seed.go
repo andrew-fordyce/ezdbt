@@ -204,15 +204,7 @@ func RunSeed(args []string) int {
 		"If you've changed a CSV's columns, add --full-refresh so the table is recreated with the new ones.\n"+
 		"Models that read from a seed aren't rebuilt by seeding it.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	seeds, err := findSeeds(projectDir)
 	if err != nil {

@@ -209,15 +209,7 @@ func RunDebug(args []string) int {
 		"that git is installed, and that it can connect to the warehouse with the target you pick.\n"+
 		"--connection checks only the connection.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	// read the targets to pick from; if that isn't possible, dbt debug itself is the best way to see why
 	var profile dbtProfile

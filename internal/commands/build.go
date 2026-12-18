@@ -16,7 +16,6 @@ package commands
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -89,15 +88,7 @@ func RunBuild(args []string) int {
 	showTip(*o, "Building runs each model and then tests it, in dependency order, so a model whose tests fail\n"+
 		"stops anything built on top of it. It's run and test in one go, and the safest way to ship a change.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
-	cwd, _ := os.Getwd()
-	inProjectRoot := dbt.SamePath(cwd, projectDir)
+	projectDir, inProjectRoot := openProject()
 
 	if state.Enabled {
 		if picker.scoped() {

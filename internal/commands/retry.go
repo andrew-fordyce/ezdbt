@@ -56,13 +56,7 @@ func RunRetry(args []string) int {
 		"that command's own options. It reads target/run_results.json, which most dbt commands overwrite, so\n"+
 		"fix the cause first and retry before running anything else.")
 
-	projectDir, projectSource, err := dbt.ProjectDir()
-	if err != nil {
-		ui.Fail("Error: could not find a dbt project. Aborting.",
-			"Navigate into your dbt project or set DBT_PROJECT_DIR, then try again.")
-	}
-	dbt.WorkDir = projectDir
-	ui.Say("DarkGray", fmt.Sprintf("Using dbt project: %s (%s)", projectDir, projectSource))
+	projectDir, _ := openProject()
 
 	resultsPath := filepath.Join(dbt.TargetDir(projectDir), "run_results.json")
 	last, found := dbt.ReadRunResults(resultsPath, time.Time{})
